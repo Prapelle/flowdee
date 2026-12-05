@@ -1,11 +1,11 @@
 // ฝั่งสำนักงานบัญชี
 import { useCallback, useEffect, useState } from 'react';
-import { Route, Routes, useNavigate } from 'react-router-dom';
+import { Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert, App, Button, Card, Col, Descriptions, Empty, Form, Input, Modal, Popconfirm, Progress, Radio, Row, Select, Space, Switch, Table, Tag, Typography, Upload,
 } from 'antd';
 import {
-  AppstoreOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ContainerOutlined, ShopOutlined, ToolOutlined, FileDoneOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
+  AppstoreOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ContainerOutlined, ShopOutlined, ToolOutlined, FileDoneOutlined, ReadOutlined, NotificationOutlined, TranslationOutlined, SafetyCertificateOutlined, SolutionOutlined, ScheduleOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import { api, downloadFile } from './api';
 import { useAuth } from './auth';
@@ -17,6 +17,16 @@ import { Bell, ClientProfile, Clients, Dashboard, FirmPicker, Settings } from '.
 import { Intake, Monthly, Yearly } from './work2';
 import { reloadMeta } from './hooks';
 import { PushCard } from './push';
+import { Board, English, Quality } from './km';
+import { HR, Logbook } from './hr';
+
+function KmRoute() {
+  const { kind } = useParams();
+  if (kind === 'english') return <English />;
+  if (kind === 'quality') return <Quality />;
+  if (kind === 'news' || kind === 'meet') return <Board />;
+  return null;
+}
 
 function SubscriptionBanner() {
   const { me } = useAuth();
@@ -36,6 +46,15 @@ export function TenantApp() {
   const { me } = useAuth();
   const manager = me?.tenant?.role === 'owner' || me?.tenant?.role === 'admin';
   const mod = (m: string) => !!(me?.tenant?.modules as Record<string, boolean> | undefined)?.[m];
+  const loc = useLocation();
+  const [unreadNews, setUnreadNews] = useState(0);
+  useEffect(() => {
+    if (!mod('M9')) return;
+    const load = () => api.get<{ news: number }>('/km/unread').then((r) => setUnreadNews(r.news)).catch(() => {});
+    load();
+    const t = setInterval(load, 120_000);
+    return () => clearInterval(t);
+  }, [loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   const items: NavItem[] = [
     { key: '/', label: 'ภาพรวม', icon: <AppstoreOutlined /> },
     { key: '/clients', label: 'บริษัทลูกค้า', icon: <ShopOutlined />, hidden: !mod('M2') },
@@ -43,6 +62,14 @@ export function TenantApp() {
     { key: '/monthly', label: 'งานประจำเดือน', icon: <CalendarOutlined />, hidden: !mod('M4') },
     { key: '/yearly', label: 'ปิดงบประจำปี', icon: <FileDoneOutlined />, hidden: !mod('M5') },
     { key: '/settings', label: 'ตั้งค่างานบัญชี', icon: <ToolOutlined />, hidden: !mod('M1') },
+    { key: 'km', label: 'Knowledge management', icon: <ReadOutlined />, hidden: !mod('M9') && !mod('M10'), badge: unreadNews || undefined, children: [
+      { key: '/km/news', label: 'ประกาศ', icon: <NotificationOutlined />, hidden: !mod('M9'), badge: unreadNews || undefined },
+      { key: '/km/meet', label: 'รายงานการประชุม', icon: <TeamOutlined />, hidden: !mod('M9') },
+      { key: '/km/english', label: 'คลังความรู้ภาษาอังกฤษ', icon: <TranslationOutlined />, hidden: !mod('M9') },
+      { key: '/km/quality', label: 'สำนักงานบัญชีคุณภาพ', icon: <SafetyCertificateOutlined />, hidden: !mod('M9') },
+      { key: '/km/hr', label: 'แผนพัฒนาบุคลากร', icon: <SolutionOutlined />, hidden: !mod('M10') },
+      { key: '/km/log', label: 'บันทึกเหตุการณ์', icon: <ScheduleOutlined />, hidden: !mod('M10') },
+    ] },
     { key: '/files', label: 'ไฟล์เอกสาร', icon: <FileOutlined /> },
     { key: '/users', label: 'ผู้ใช้', icon: <TeamOutlined /> },
     { key: '/firms', label: 'บ.บัญชี', icon: <BankOutlined /> },
@@ -60,6 +87,9 @@ export function TenantApp() {
         {mod('M4') && <Route path="/monthly" element={<Monthly />} />}
         {mod('M5') && <Route path="/yearly" element={<Yearly />} />}
         {mod('M1') && <Route path="/settings" element={<Settings />} />}
+        {mod('M9') && <Route path="/km/:kind" element={<KmRoute />} />}
+        {mod('M10') && <Route path="/km/hr" element={<HR />} />}
+        {mod('M10') && <Route path="/km/log" element={<Logbook />} />}
         <Route path="/files" element={<Files />} />
         <Route path="/users" element={<Users />} />
         <Route path="/firms" element={<Firms />} />

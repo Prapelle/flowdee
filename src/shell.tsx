@@ -6,7 +6,7 @@ import { useAuth } from './auth';
 import { api } from './api';
 import { roleLabel } from './ui';
 
-export type NavItem = { key: string; label: string; icon: ReactNode; hidden?: boolean };
+export type NavItem = { key: string; label: string; icon: ReactNode; hidden?: boolean; badge?: number; children?: NavItem[] };
 
 /** โครงหน้าจอร่วม: เมนูซ้าย (มือถือเป็นลิ้นชัก) + แถบบน + แถบแจ้งเตือน */
 export function Shell({ items, title, banner, headerExtra, children }: { items: NavItem[]; title: string; banner?: ReactNode; headerExtra?: ReactNode; children: ReactNode }) {
@@ -15,13 +15,18 @@ export function Shell({ items, title, banner, headerExtra, children }: { items: 
   const loc = useLocation();
   const screens = Grid.useBreakpoint();
   const [open, setOpen] = useState(false);
-  const visible = items.filter((i) => !i.hidden);
-  const selected = visible.filter((i) => (i.key === '/' ? loc.pathname === '/' : loc.pathname.startsWith(i.key))).map((i) => i.key);
+  const visible = items.filter((i) => !i.hidden && (!i.children || i.children.some((c) => !c.hidden)));
+  const flat = visible.flatMap((i) => (i.children ? i.children.filter((c) => !c.hidden) : [i]));
+  const selected = flat.filter((i) => (i.key === '/' ? loc.pathname === '/' : loc.pathname.startsWith(i.key))).sort((a, b) => b.key.length - a.key.length).slice(0, 1).map((i) => i.key);
+  const groupOpen = visible.filter((i) => i.children?.some((c) => selected.includes(c.key))).map((i) => i.key);
+  const label = (i: NavItem) => (i.badge ? <span>{i.label} <span style={{ background: '#e5484d', color: '#fff', borderRadius: 10, padding: '0 6px', fontSize: 11, marginLeft: 4 }}>{i.badge}</span></span> : i.label);
 
   const menu = (
     <Menu
-      theme="dark" mode="inline" selectedKeys={selected}
-      items={visible.map((i) => ({ key: i.key, icon: i.icon, label: i.label }))}
+      theme="dark" mode="inline" selectedKeys={selected} defaultOpenKeys={groupOpen}
+      items={visible.map((i) => (i.children
+        ? { key: i.key, icon: i.icon, label: label(i), children: i.children.filter((c) => !c.hidden).map((c) => ({ key: c.key, icon: c.icon, label: label(c) })) }
+        : { key: i.key, icon: i.icon, label: label(i) }))}
       onClick={(e) => { nav(e.key); setOpen(false); }}
     />
   );

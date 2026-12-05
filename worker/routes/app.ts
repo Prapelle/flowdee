@@ -165,9 +165,9 @@ appRoutes.post('/files', async (c) => {
   const refType = optStr(form.get('ref_type'), 20);
   const refId = optStr(form.get('ref_id'), 60);
   const period = optStr(form.get('period'), 7);
-  if (refType && !['client', 'comment'].includes(refType)) fail(400, 'ประเภทการแนบไม่ถูกต้อง');
+  if (refType && !['client', 'comment', 'post'].includes(refType)) fail(400, 'ประเภทการแนบไม่ถูกต้อง');
   if (refType) {
-    const tb = refType === 'client' ? 'clients' : 'client_comments';
+    const tb = refType === 'client' ? 'clients' : refType === 'post' ? 'posts' : 'client_comments';
     const ok = await c.env.DB.prepare(`SELECT 1 FROM ${tb} WHERE id = ? AND tenant_id = ?`).bind(refId, t.tenant.id).first();
     if (!ok) fail(404, 'ไม่พบรายการที่จะแนบไฟล์');
   }

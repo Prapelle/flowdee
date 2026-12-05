@@ -4,7 +4,11 @@ export const CLIENT_PREFIXES = ['บจก.', 'หจก.', 'บุคคล', '
 export const clientName = (c: { prefix: string; name: string }) => (c.prefix === 'บุคคล' || c.prefix === 'อื่นๆ' ? c.name : `${c.prefix} ${c.name}`);
 
 /* ---------- เลขที่เอกสาร ---------- */
-export const DOC_TYPES = [{ id: 'DR', name: 'ใบรับ-ส่งเอกสาร', defPrefix: 'DR' }] as const;
+export const DOC_TYPES = [
+  { id: 'DR', name: 'ใบรับ-ส่งเอกสาร', defPrefix: 'DR' },
+  { id: 'AN', name: 'ประกาศ', defPrefix: 'AN' },
+  { id: 'MT', name: 'รายงานการประชุม', defPrefix: 'MT' },
+] as const;
 export const RESETS = [
   { id: 'month', name: 'ทุกเดือน' },
   { id: 'year', name: 'ทุกปี' },

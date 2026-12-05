@@ -4,6 +4,7 @@ import type { PlanRow, TenantRow, UserRow } from '../env';
 import { computeStatus, todayTH, type ModuleId, type TenantStatus } from '../../shared/catalog';
 import { newId, nowIso } from './util';
 import { PHASE1_TABLES } from './repo-work';
+import { PHASE3_TABLES } from './repo-km';
 
 type DB = D1Database;
 
@@ -98,7 +99,9 @@ export const tenants = {
       db.prepare('DELETE FROM notification_reads WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?)').bind(id),
       db.prepare('DELETE FROM push_subs WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?)').bind(id),
       db.prepare('DELETE FROM doc_counters WHERE firm_id IN (SELECT id FROM firms WHERE tenant_id = ?)').bind(id),
-      ...[...PHASE1_TABLES, 'usage_counters', 'audit_logs', 'payments', 'files', 'firms', 'tenant_modules', 'sessions'].map((tb) =>
+      db.prepare('DELETE FROM post_reads WHERE post_id IN (SELECT id FROM posts WHERE tenant_id = ?)').bind(id),
+      db.prepare("DELETE FROM app_settings WHERE key = 'qa_seeded:' || ?").bind(id),
+      ...[...PHASE3_TABLES, ...PHASE1_TABLES, 'usage_counters', 'audit_logs', 'payments', 'files', 'firms', 'tenant_modules', 'sessions'].map((tb) =>
         db.prepare(`DELETE FROM ${tb} WHERE tenant_id = ?`).bind(id),
       ),
     ];
@@ -251,5 +254,12 @@ export async function tenantDump(db: DB, tenantId: string) {
     yearly_close: await q('SELECT * FROM yearly_close WHERE tenant_id = ?'),
     auditors: await q('SELECT * FROM auditors WHERE tenant_id = ?'),
     doc_series: await q('SELECT * FROM doc_series WHERE tenant_id = ?'),
+    posts: await q('SELECT * FROM posts WHERE tenant_id = ?'),
+    eng_words: await q('SELECT * FROM eng_words WHERE tenant_id = ?'),
+    qa_docs: await q('SELECT * FROM qa_docs WHERE tenant_id = ?'),
+    hr_profiles: await q('SELECT * FROM hr_profiles WHERE tenant_id = ?'),
+    hr_basic: await q('SELECT * FROM hr_basic WHERE tenant_id = ?'),
+    hr_plans: await q('SELECT * FROM hr_plans WHERE tenant_id = ?'),
+    logbook: await q('SELECT * FROM logbook WHERE tenant_id = ?'),
   };
 }
