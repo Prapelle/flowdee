@@ -1,0 +1,172 @@
+// กติกางานบัญชีที่ใช้ร่วมกันทั้งหลังบ้านและหน้าเว็บ (ย้ายมาจาก mockup)
+
+export const CLIENT_PREFIXES = ['บจก.', 'หจก.', 'บุคคล', 'อื่นๆ'] as const;
+export const clientName = (c: { prefix: string; name: string }) => (c.prefix === 'บุคคล' || c.prefix === 'อื่นๆ' ? c.name : `${c.prefix} ${c.name}`);
+
+/* ---------- เลขที่เอกสาร ---------- */
+export const DOC_TYPES = [{ id: 'DR', name: 'ใบรับ-ส่งเอกสาร', defPrefix: 'DR' }] as const;
+export const RESETS = [
+  { id: 'month', name: 'ทุกเดือน' },
+  { id: 'year', name: 'ทุกปี' },
+  { id: 'never', name: 'ไม่เริ่มใหม่' },
+] as const;
+export const DEFAULT_FMT = '{P}{YY}{MM}-{###}';
+
+export function periodKey(reset: string, ymd: string) {
+  return reset === 'month' ? ymd.slice(0, 4) + ymd.slice(5, 7) : reset === 'year' ? ymd.slice(0, 4) : '';
+}
+/** ymd เป็น ค.ศ.; ปีในเลขที่เอกสารใช้ พ.ศ. */
+export function formatDocNo(s: { prefix: string; fmt: string }, ymd: string, n: number) {
+  const be = String(Number(ymd.slice(0, 4)) + 543);
+  return s.fmt
+    .replace(/\{P\}/g, s.prefix)
+    .replace(/\{YYYY\}/g, be)
+    .replace(/\{YY\}/g, be.slice(2))
+    .replace(/\{MM\}/g, ymd.slice(5, 7))
+    .replace(/\{(#+)\}/, (_, h: string) => String(n).padStart(h.length, '0'));
+}
+
+/* ---------- รับ-ส่งเอกสาร ---------- */
+export const CHECKLIST: [string, string[]][] = [
+  ['ภาษีมูลค่าเพิ่ม', ['ภ.พ.30 และสำเนาใบเสร็จรับเงิน', 'รายงานภาษีขาย', 'ใบกำกับภาษีขาย', 'รายงานภาษีซื้อ', 'ใบกำกับภาษีซื้อ']],
+  ['Bank Statement', ['ใบแจ้งยอดธนาคาร']],
+  ['ภาษีหัก ณ ที่จ่าย', ['หนังสือรับรองภาษีหัก ณ ที่จ่าย', 'หนังสือรับรองภาษีถูกหัก ณ ที่จ่าย']],
+  ['ใบสำคัญรับ-จ่าย', ['ใบสำคัญรับ แนบใบเสร็จรับเงิน', 'ใบสำคัญจ่าย แนบใบเสร็จรับเงิน', 'ค่าไฟฟ้า', 'ค่าน้ำประปา', 'ค่าโทรศัพท์', 'แบบประกันสังคมและสำเนาใบเสร็จ']],
+];
+export const DELIVERY_METHODS = ['ลูกค้านำมาส่ง', 'สนง.ไปรับ', 'ไปรษณีย์', 'ส่งไฟล์ออนไลน์', 'อื่นๆ'];
+export const FILE_CATS = ['เอกสารบริษัท', 'ภาษีมูลค่าเพิ่ม', 'Bank Statement', 'ภาษีหัก ณ ที่จ่าย', 'ใบสำคัญรับ-จ่าย', 'ประกันสังคม', 'งบการเงิน', 'อื่นๆ'];
+
+/* ---------- งานประจำเดือน ---------- */
+export const M_STATUS = ['รอเอกสาร', 'รอตรวจก่อนยื่น', 'รอคอนเฟิร์ม', 'ยื่นแล้วรอลูกค้าโอน', 'ลูกค้าโอนแล้วรอสนง.ชำระ', 'สนง.ชำระแล้ว', 'ยื่นแล้วลูกค้าชำระเอง', 'ลูกค้าชำระแล้ว', 'ยื่นแล้วไม่มียอดชำระ', 'ยื่นแบบเปล่า', 'ไม่มีรายการ'];
+export const M_DONE = ['สนง.ชำระแล้ว', 'ลูกค้าชำระแล้ว', 'ยื่นแล้วไม่มียอดชำระ', 'ยื่นแบบเปล่า', 'ไม่มีรายการ'];
+export const M_OFFICE = ['รอตรวจก่อนยื่น', 'ลูกค้าโอนแล้วรอสนง.ชำระ'];
+export const M_DOCS = ['รอเอกสาร', 'ได้รับบางส่วน', 'ได้รับแล้ว', 'ไม่มีรายการ'];
+export type MTone = 'good' | 'office' | 'customer' | 'idle';
+export const mTone = (s: string): MTone => (M_DONE.includes(s) ? (s === 'ไม่มีรายการ' ? 'idle' : 'good') : M_OFFICE.includes(s) ? 'office' : 'customer');
+
+export const TAX_FIELDS = [
+  { key: 'pnd1', label: 'ภ.ง.ด.1', group: 'wht' },
+  { key: 'pnd3', label: 'ภ.ง.ด.3', group: 'wht' },
+  { key: 'pnd53', label: 'ภ.ง.ด.53', group: 'wht' },
+  { key: 'pnd54', label: 'ภ.ง.ด.54', group: 'wht' },
+  { key: 'sale', label: 'ภาษีขาย', group: 'vat' },
+  { key: 'buy', label: 'ภาษีซื้อ', group: 'vat' },
+  { key: 'credit', label: 'เครดิตภาษียกมา', group: 'vat' },
+  { key: 'pp36', label: 'ภ.พ.36', group: 'other' },
+  { key: 'pt40', label: 'ภ.ธ.40', group: 'other' },
+  { key: 'sso', label: 'ประกันสังคม', group: 'emp' },
+  { key: 'sly', label: 'กยศ.', group: 'emp' },
+  { key: 'efund', label: 'กองทุนสงเคราะห์ลูกจ้าง', group: 'emp' },
+] as const;
+export type TaxKey = (typeof TAX_FIELDS)[number]['key'];
+export type TaxAmounts = Record<TaxKey, number>;
+
+/** ทุกค่าเป็นสตางค์ · ภ.พ.30 = ภาษีขาย − ภาษีซื้อ − เครดิตยกมา (ติดลบ = ไม่มียอดชำระ) */
+export function monthlyCalc(m: TaxAmounts & { pay_by: string | null }, client: { fee: number; wht3: number; pay_by: string }) {
+  const wht = m.pnd1 + m.pnd3 + m.pnd53 + m.pnd54;
+  const vatRaw = m.sale - m.buy - m.credit;
+  const vat = Math.max(0, vatRaw);
+  const other = m.pp36 + m.pt40;
+  const emp = m.sso + m.sly + m.efund;
+  const tax = wht + vat + other + emp;
+  const payBy = m.pay_by || client.pay_by;
+  const cut = client.wht3 ? Math.round(client.fee * 0.03) : 0;
+  const feeNet = client.fee - cut;
+  return { wht, vatRaw, vat, other, emp, tax, payBy, cut, feeNet, transfer: (payBy === 'office' ? tax : 0) + feeNet };
+}
+
+/* ---------- ปิดงบประจำปี ---------- */
+export const Y_STATUS = ['', 'On process', 'รอตรวจ', 'รอเอกสาร', 'ติดตาม', 'Finish', 'x'];
+export const Y_GROUPS: [string, string, string[]][] = [
+  ['ตามข้อมูล', 'การตามข้อมูลลูกค้า', ['Bank Statement', 'Stock', 'กท.26', 'กท.20ก', 'อื่นๆ']],
+  ['สอบทาน', 'สอบทานการบันทึกบัญชีและภาษี', ['ซื้อ', 'ขาย', 'รับ', 'จ่าย', 'ปิดภาษี ภ.พ.30', 'สินทรัพย์/ค่าเสื่อม', 'บันทึกเงินเดือน', 'เจ้าหนี้เช่าซื้อ', 'เงินกู้ยืม', 'กระทบ Bank', 'รายได้ค้างรับ', 'ค่าใช้จ่ายค้างจ่าย', 'รายได้รับล่วงหน้า', 'ค่าใช้จ่ายจ่ายล่วงหน้า', 'ปรับปรุงอื่นๆ']],
+  ['จัดทำงบ', 'กระทบยอดและจัดทำงบการเงิน', ['P/L', 'กระทบ GL + เก็บรายละเอียด', 'B/S', 'Confirm Bank', 'งบ Audit']],
+  ['สอบบัญชี', 'งานสอบบัญชี', ['แจ้งค่าสอบ', 'เก็บค่าสอบ', 'งบตัวจริง', 'นัดลูกค้าเซ็นงบ']],
+  ['ยื่นงบ', 'ยื่นงบการเงินและภาษีประจำปี', ['บอจ.5 (DBD)', 'สบช.3 (DBD)', 'ภ.ง.ด.50 (RD)', 'แนบงบการเงิน (RD)', 'ภ.ง.ด.90 (RD)']],
+  ['กองทุน', 'กองทุนเงินทดแทนและ ภ.ง.ด.1ก', ['จ่าย กท.26', 'ยื่น กท.20ก', 'ภ.ง.ด.1ก', 'กท.25ค (จ่ายเพิ่ม)', 'ภ.ง.ด.2ก']],
+  ['หัก ณ ที่จ่าย', 'ยื่นภาษีหัก ณ ที่จ่ายให้ลูกค้า', ['ค่าสอบบัญชี', 'ค่าทำบัญชี/ค่าวิชาชีพ']],
+  ['คืนเอกสาร', 'การคืนเอกสาร', ['คืนเอกสารให้ลูกค้า']],
+];
+/** ขั้นที่ไม่เกี่ยวกับประเภทลูกค้านี้ (ตั้งเป็น x ให้อัตโนมัติตอนเริ่ม) */
+export function stepNA(prefix: string, gi: number, si: number) {
+  const k = `${gi}-${si}`;
+  if (prefix === 'หจก.' && k === '4-0') return true;
+  if (prefix !== 'บุคคล' && k === '4-4') return true;
+  if (prefix === 'บุคคล' && (gi === 3 || gi === 6 || (gi === 4 && si < 4) || k === '2-4' || k === '2-3')) return true;
+  return false;
+}
+export function defaultSteps(prefix: string) {
+  const st: Record<string, string> = {};
+  Y_GROUPS.forEach((g, gi) => g[2].forEach((_, si) => { if (stepNA(prefix, gi, si)) st[`${gi}-${si}`] = 'x'; }));
+  return st;
+}
+export function stepProgress(steps: Record<string, string>) {
+  let total = 0, done = 0;
+  Y_GROUPS.forEach((g, gi) => g[2].forEach((_, si) => { const v = steps[`${gi}-${si}`] ?? ''; if (v !== 'x') { total++; if (v === 'Finish') done++; } }));
+  return { total, done, pct: total ? Math.round((done / total) * 100) : 0 };
+}
+
+export const FORMS = [
+  { key: 'meet', name: 'ประชุมผู้ถือหุ้น' },
+  { key: 'boj5', name: 'บอจ.5' },
+  { key: 'sbc3', name: 'สบช.3' },
+  { key: 'sbc5', name: 'สบช.5' },
+  { key: 'pnd50', name: 'ภ.ง.ด.50' },
+  { key: 'pnd90', name: 'ภ.ง.ด.90' },
+] as const;
+export type FormKey = (typeof FORMS)[number]['key'];
+
+export function formApplies(prefix: string, k: FormKey) {
+  if (prefix === 'บุคคล') return k === 'pnd90';
+  if (prefix === 'หจก.') return k === 'sbc3' || k === 'sbc5' || k === 'pnd50';
+  if (prefix === 'อื่นๆ') return k === 'pnd50';
+  return k !== 'pnd90';
+}
+
+const addD = (ymd: string, n: number) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+function addM(ymd: string, m: number) {
+  const d = new Date(ymd + 'T00:00:00Z');
+  const day = d.getUTCDate();
+  const last = (y: number, mo: number) => new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+  const isLast = day === last(d.getUTCFullYear(), d.getUTCMonth());
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + m);
+  d.setUTCDate(isLast ? last(d.getUTCFullYear(), d.getUTCMonth()) : Math.min(day, last(d.getUTCFullYear(), d.getUTCMonth())));
+  return d.toISOString().slice(0, 10);
+}
+
+/** วันสิ้นงวดของปีบัญชี เช่น fy 2026 + '12-31' = 2026-12-31 */
+export const fyEndDate = (fiscalYear: number, fyEnd: string) => `${fiscalYear}-${fyEnd}`;
+
+/**
+ * กำหนดยื่นตามกฎหมาย (นับจากวันสิ้นงวด)
+ * ประชุมผู้ถือหุ้น 4 เดือน · บอจ.5 14 วันหลังประชุม · สบช.3 บจก. 1 เดือนหลังประชุม (ไม่เกิน 5 เดือน), หจก. 5 เดือน
+ * ภ.ง.ด.50 150 วัน · ภ.ง.ด.90 31 มี.ค. ปีถัดไป · สบช.5 ยังไม่ตั้งกฎ
+ */
+export function formDue(prefix: string, k: FormKey, end: string, meetDate: string | null): string | null {
+  const meetDue = addM(end, 4);
+  if (k === 'meet') return meetDue;
+  if (k === 'boj5') return addD(meetDate || meetDue, 14);
+  if (k === 'sbc3') {
+    const max = addM(end, 5);
+    if (prefix !== 'บจก.') return max;
+    const byMeet = addM(meetDate || meetDue, 1);
+    return byMeet < max ? byMeet : max;
+  }
+  if (k === 'pnd50') return addD(end, 150);
+  if (k === 'pnd90') return `${Number(end.slice(0, 4)) + 1}-03-31`;
+  return null;
+}
+
+export interface FormInfo { key: FormKey; date: string | null; due: string | null; state: 'na' | 'filed' | 'late' | 'planned' | 'planned_late' | 'open' }
+export function formInfo(prefix: string, k: FormKey, end: string, group: Partial<Record<FormKey, string | null>> | null, today: string): FormInfo {
+  if (!formApplies(prefix, k)) return { key: k, date: null, due: null, state: 'na' };
+  const date = group?.[k] || null;
+  const due = formDue(prefix, k, end, group?.meet || null);
+  if (!date) return { key: k, date, due, state: 'open' };
+  const late = !!due && date > due;
+  if (date <= today) return { key: k, date, due, state: late ? 'late' : 'filed' };
+  return { key: k, date, due, state: late ? 'planned_late' : 'planned' };
+}
+
+export const INCENTIVE: Record<number, number> = { 1: 600, 2: 500, 3: 400, 4: 200, 5: 100 }; // เดือนที่ยื่นครบ → บาท/ราย

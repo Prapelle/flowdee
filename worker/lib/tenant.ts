@@ -31,7 +31,7 @@ export async function loadTenantCtx(db: D1Database, tenantId: string, role: Tena
 type TEnv = AppEnv & { Variables: AppEnv['Variables'] & { t: TenantCtx } };
 
 // คำขอที่ทำได้แม้สถานะระงับ (อ่านอย่างเดียว)
-const READONLY_ALLOW = [/\/api\/auth\//, /\/api\/app\/export$/, /\/api\/app\/support-access$/];
+const READONLY_ALLOW = [/\/api\/auth\//, /\/api\/app\/export$/, /\/api\/app\/support-access$/, /\/api\/work\/notifications\/read$/];
 
 /** ตรวจว่า session อยู่ในสำนักงาน และบังคับกติกาตามสถานะ Subscription */
 export const requireTenant = createMiddleware<TEnv>(async (c, next) => {

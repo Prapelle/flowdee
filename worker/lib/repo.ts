@@ -3,6 +3,7 @@
 import type { PlanRow, TenantRow, UserRow } from '../env';
 import { computeStatus, todayTH, type ModuleId, type TenantStatus } from '../../shared/catalog';
 import { newId, nowIso } from './util';
+import { PHASE1_TABLES } from './repo-work';
 
 type DB = D1Database;
 
@@ -93,9 +94,13 @@ export const tenants = {
   },
   /** ลบ Tenant และข้อมูลทั้งหมด (ใช้หลังพ้นระยะเก็บข้อมูลหลังยกเลิก) */
   async purge(db: DB, id: string) {
-    const stmts = ['usage_counters', 'audit_logs', 'payments', 'files', 'firms', 'tenant_modules', 'sessions'].map((tb) =>
-      db.prepare(`DELETE FROM ${tb} WHERE tenant_id = ?`).bind(id),
-    );
+    const stmts = [
+      db.prepare('DELETE FROM notification_reads WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?)').bind(id),
+      db.prepare('DELETE FROM doc_counters WHERE firm_id IN (SELECT id FROM firms WHERE tenant_id = ?)').bind(id),
+      ...[...PHASE1_TABLES, 'usage_counters', 'audit_logs', 'payments', 'files', 'firms', 'tenant_modules', 'sessions'].map((tb) =>
+        db.prepare(`DELETE FROM ${tb} WHERE tenant_id = ?`).bind(id),
+      ),
+    ];
     stmts.push(db.prepare('DELETE FROM users WHERE tenant_id = ?').bind(id));
     stmts.push(db.prepare('DELETE FROM tenants WHERE id = ?').bind(id));
     await db.batch(stmts);
@@ -174,8 +179,10 @@ export const firms = {
 };
 
 /* ---------------- files ---------------- */
-export interface FileRow { id: string; tenant_id: string; storage_key: string; name: string; size: number; content_type: string; category: string | null; ref_type: string | null; ref_id: string | null; uploaded_by: string | null; created_at: string }
+export interface FileRow { id: string; tenant_id: string; storage_key: string; name: string; size: number; content_type: string; category: string | null; ref_type: string | null; ref_id: string | null; period?: string | null; uploaded_by: string | null; created_at: string }
 export const files = {
+  forRef: (db: DB, tenantId: string, refType: string, refIds: string[]) =>
+    refIds.length ? all<FileRow>(db, `SELECT * FROM files WHERE tenant_id = ? AND ref_type = ? AND ref_id IN (${refIds.map(() => '?').join(',')}) ORDER BY created_at DESC`, tenantId, refType, ...refIds) : Promise.resolve([] as FileRow[]),
   list: (db: DB, tenantId: string) => all<FileRow>(db, 'SELECT * FROM files WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 500', tenantId),
   all: (db: DB, tenantId: string) => all<FileRow>(db, 'SELECT * FROM files WHERE tenant_id = ? ORDER BY created_at', tenantId),
   get: (db: DB, tenantId: string, id: string) => one<FileRow>(db, 'SELECT * FROM files WHERE id = ? AND tenant_id = ?', id, tenantId),
@@ -183,8 +190,8 @@ export const files = {
   create: (db: DB, f: Omit<FileRow, 'created_at'>) =>
     run(
       db,
-      'INSERT INTO files (id, tenant_id, storage_key, name, size, content_type, category, ref_type, ref_id, uploaded_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-      f.id, f.tenant_id, f.storage_key, f.name, f.size, f.content_type, f.category, f.ref_type, f.ref_id, f.uploaded_by, nowIso(),
+      'INSERT INTO files (id, tenant_id, storage_key, name, size, content_type, category, ref_type, ref_id, period, uploaded_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+      f.id, f.tenant_id, f.storage_key, f.name, f.size, f.content_type, f.category, f.ref_type, f.ref_id, f.period ?? null, f.uploaded_by, nowIso(),
     ),
   remove: (db: DB, tenantId: string, id: string) => run(db, 'DELETE FROM files WHERE id = ? AND tenant_id = ?', id, tenantId),
   keysForTenant: async (db: DB, tenantId: string) => (await all<{ storage_key: string }>(db, 'SELECT storage_key FROM files WHERE tenant_id = ?', tenantId)).map((r) => r.storage_key),
@@ -233,5 +240,15 @@ export async function tenantDump(db: DB, tenantId: string) {
     files: await q('SELECT id, name, size, content_type, category, ref_type, ref_id, uploaded_by, created_at FROM files WHERE tenant_id = ?'),
     payments: await q('SELECT * FROM payments WHERE tenant_id = ?'),
     audit_logs: await q('SELECT * FROM audit_logs WHERE tenant_id = ? ORDER BY created_at'),
+    clients: await q('SELECT * FROM clients WHERE tenant_id = ?'),
+    client_comments: await q('SELECT * FROM client_comments WHERE tenant_id = ?'),
+    receipts: await q('SELECT * FROM receipts WHERE tenant_id = ?'),
+    receipt_items: await q('SELECT * FROM receipt_items WHERE tenant_id = ?'),
+    missing_docs: await q('SELECT * FROM missing_docs WHERE tenant_id = ?'),
+    monthly_tax: await q('SELECT * FROM monthly_tax WHERE tenant_id = ?'),
+    close_groups: await q('SELECT * FROM close_groups WHERE tenant_id = ?'),
+    yearly_close: await q('SELECT * FROM yearly_close WHERE tenant_id = ?'),
+    auditors: await q('SELECT * FROM auditors WHERE tenant_id = ?'),
+    doc_series: await q('SELECT * FROM doc_series WHERE tenant_id = ?'),
   };
 }

@@ -6,6 +6,7 @@ import { requireAppHeader, requireSession } from './lib/auth';
 import { authRoutes } from './routes/auth';
 import { adminRoutes } from './routes/admin';
 import { appRoutes } from './routes/app';
+import { workRoutes } from './routes/work';
 import { runDaily } from './cron';
 
 const app = new Hono<AppEnv>();
@@ -21,6 +22,9 @@ app.route('/api/admin', adminRoutes);
 
 app.use('/api/app/*', requireSession);
 app.route('/api/app', appRoutes as unknown as Hono<AppEnv>);
+
+app.use('/api/work/*', requireSession);
+app.route('/api/work', workRoutes as unknown as Hono<AppEnv>);
 
 app.all('/api/*', (c) => c.json({ error: 'ไม่พบ API นี้' }, 404));
 

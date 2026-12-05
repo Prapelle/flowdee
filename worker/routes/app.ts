@@ -145,7 +145,7 @@ appRoutes.delete('/firms/:id', manage, async (c) => {
 });
 
 /* ---------- ไฟล์ ---------- */
-const pubFile = (f: FileRow) => ({ id: f.id, name: f.name, size: f.size, content_type: f.content_type, category: f.category, uploaded_by: f.uploaded_by, created_at: f.created_at });
+export const pubFile = (f: FileRow) => ({ id: f.id, name: f.name, size: f.size, content_type: f.content_type, category: f.category, ref_type: f.ref_type, ref_id: f.ref_id, period: f.period ?? null, uploaded_by: f.uploaded_by, created_at: f.created_at });
 
 appRoutes.get('/files', async (c) => c.json({ files: (await files.list(c.env.DB, c.get('t').tenant.id)).map(pubFile) }));
 
@@ -158,13 +158,24 @@ appRoutes.post('/files', async (c) => {
   if (file.size > MAX_FILE_MB * 1024 * 1024) fail(413, `ไฟล์ใหญ่เกิน ${MAX_FILE_MB} MB`);
   const used = await files.usedBytes(c.env.DB, t.tenant.id);
   if (used + file.size > t.limits.storage_mb * 1024 * 1024) fail(403, `พื้นที่ไฟล์เต็มโควต้า ${t.limits.storage_mb.toLocaleString()} MB แล้ว`, 'quota');
+  // แนบกับลูกค้าหรือความเห็นได้ (ตรวจว่าเป็นของสำนักงานนี้)
+  const refType = optStr(form.get('ref_type'), 20);
+  const refId = optStr(form.get('ref_id'), 60);
+  const period = optStr(form.get('period'), 7);
+  if (refType && !['client', 'comment'].includes(refType)) fail(400, 'ประเภทการแนบไม่ถูกต้อง');
+  if (refType) {
+    const tb = refType === 'client' ? 'clients' : 'client_comments';
+    const ok = await c.env.DB.prepare(`SELECT 1 FROM ${tb} WHERE id = ? AND tenant_id = ?`).bind(refId, t.tenant.id).first();
+    if (!ok) fail(404, 'ไม่พบรายการที่จะแนบไฟล์');
+  }
+  if (period && !/^\d{4}-\d{2}$/.test(period)) fail(400, 'งวดไม่ถูกต้อง');
   const id = newId('file_');
   const key = storage.keyFor(t.tenant.id, id);
   const name = file.name.replace(/[\\/\u0000-\u001f]/g, '_').slice(0, 200) || 'file';
   const type = file.type || 'application/octet-stream';
   await storage.put(c.env, key, file.stream(), type);
   const s = c.get('session');
-  await files.create(c.env.DB, { id, tenant_id: t.tenant.id, storage_key: key, name, size: file.size, content_type: type, category: optStr(form.get('category'), 50), ref_type: null, ref_id: null, uploaded_by: s.user.email });
+  await files.create(c.env.DB, { id, tenant_id: t.tenant.id, storage_key: key, name, size: file.size, content_type: type, category: optStr(form.get('category'), 50), ref_type: refType, ref_id: refType ? refId : null, period, uploaded_by: s.user.email });
   await log(c, 'file.upload', name, { size: file.size });
   return c.json({ id });
 });
