@@ -6,3 +6,5 @@ dist/
 backup-*.sql
 .ui-shots/
 .wrangler-dev.log
+ui-shots/
+.ui-shots/
