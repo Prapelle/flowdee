@@ -375,7 +375,25 @@ const ACTION_LABEL: Record<string, string> = {
   'subscription.status': 'สถานะ Subscription เปลี่ยน', 'subscription.notice': 'แจ้งเตือนใกล้หมดอายุ',
   'admin.tenant.create': 'ทีม flowdee สร้างสำนักงาน', 'admin.tenant.update': 'ทีม flowdee แก้ไขแพ็กเกจ/วันที่', 'admin.tenant.extend': 'ต่ออายุ', 'admin.tenant.suspend': 'ทีม flowdee ระงับ', 'admin.tenant.resume': 'ทีม flowdee เปิดใช้งาน',
   'admin.tenant.cancel': 'ยกเลิก', 'admin.tenant.module': 'ทีม flowdee เปิด/ปิดโมดูล', 'admin.tenant.payment': 'บันทึกการชำระ', 'admin.tenant.reset_password': 'ทีม flowdee รีเซ็ตรหัสผ่าน', 'admin.support.start': 'ทีม flowdee เริ่มเข้าดู',
+  'admin.tenant.purge': 'ทีม flowdee ลบสำนักงานถาวร', 'admin.plan.update': 'แก้ไขแพ็กเกจ', 'admin.admin.create': 'เพิ่มทีม flowdee', 'setup.super_admin': 'ตั้งค่าระบบครั้งแรก (สร้างทีม flowdee คนแรก)',
+  'client.create': 'เพิ่มบริษัทลูกค้า', 'client.update': 'แก้ไขข้อมูลลูกค้า', 'client.deactivate': 'เลิกจ้างลูกค้า', 'client.import': 'นำเข้าลูกค้าจาก Excel',
+  'receipt.create': 'ออกใบรับ-ส่งเอกสาร', 'monthly.status': 'เปลี่ยนสถานะงานรายเดือน', 'series.update': 'ตั้งค่าเลขที่เอกสาร',
+  'auditor.create': 'เพิ่มผู้สอบบัญชี', 'auditor.update': 'แก้ไขผู้สอบบัญชี', 'group.create': 'สร้างรอบปิดงบ', 'group.update': 'แก้ไขรอบปิดงบ', 'group.delete': 'ลบรอบปิดงบ',
 };
+/** แปลงรายละเอียด JSON ให้อ่านง่าย: คีย์ภาษาไทย คั่นด้วย · */
+const DETAIL_KEY: Record<string, string> = {
+  period: 'งวด', status: 'สถานะ', client: 'ลูกค้า', items: 'รายการ', fy: 'ปีบัญชี', prefix: 'อักษรนำหน้า', fmt: 'รูปแบบ', reset: 'เริ่มนับใหม่', next: 'เลขถัดไป',
+  fields: 'ช่องที่แก้', size: 'ขนาด (ไบต์)', files: 'จำนวนไฟล์', total_bytes: 'ขนาดรวม (ไบต์)', plan: 'แพ็กเกจ', is_trial: 'ทดลองใช้', starts: 'เริ่ม', expires: 'หมดอายุ',
+  hours: 'ชั่วโมง', from: 'จาก', to: 'เป็น', role: 'บทบาท', email: 'อีเมล', name: 'ชื่อ',
+};
+export function detailText(v: string | null) {
+  if (!v) return '';
+  try {
+    const o = JSON.parse(v);
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return String(v);
+    return Object.entries(o).filter(([, x]) => x !== null && x !== undefined && x !== '').map(([k, x]) => `${DETAIL_KEY[k] ?? k}: ${Array.isArray(x) ? x.join(', ') : typeof x === 'object' ? JSON.stringify(x) : x === true ? 'ใช่' : x === false ? 'ไม่' : x}`).join(' · ');
+  } catch { return String(v); }
+}
 export const actionLabel = (a: string) => ACTION_LABEL[a] ?? a;
 
 export function AuditTable({ rows, loading, showTenant }: { rows?: any[]; loading?: boolean; showTenant?: boolean }) {
@@ -390,7 +408,7 @@ export function AuditTable({ rows, loading, showTenant }: { rows?: any[]; loadin
         { title: 'เป้าหมาย', dataIndex: 'target', render: (v) => v || '–' },
         {
           title: 'รายละเอียด', dataIndex: 'detail',
-          render: (v) => (v ? <Typography.Text type="secondary" style={{ fontSize: 12, fontFamily: 'monospace' }} ellipsis={{ tooltip: v }}>{v}</Typography.Text> : ''),
+          render: (v) => (v ? <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis={{ tooltip: detailText(v) }}>{detailText(v)}</Typography.Text> : ''),
         },
       ]}
     />
