@@ -8,7 +8,7 @@ import { CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined, PrinterOutlin
 import dayjs from 'dayjs';
 import { api } from './api';
 import { PageHead } from './shell';
-import { firmShort, useCanWrite, useFirmPath, useLoad, useManager, useMeta, userName } from './hooks';
+import { firmShort, useCanWrite, useFirmPath, useLoad, useManager, useMeta, userName, activeUsers } from './hooks';
 import { copyText, errMsg, fdate, ThDate } from './ui';
 import { FormModal } from './ui';
 import { MissingTable, TONE_COLOR, type ClientRow } from './work';
@@ -128,7 +128,7 @@ function ReceiptBody({ onClose, clients, clientId, onDone }: { open: boolean; on
           <Col xs={12} md={5}><Form.Item name="doc_date" label="วันที่" rules={[{ required: true, message: 'เลือกวันที่' }]}><ThDate style={{ width: '100%' }} allowClear={false} /></Form.Item></Col>
           <Col xs={12} md={5}><Form.Item name="period" label="ประจำเดือน"><DatePicker picker="month" format="MMM BBBB" style={{ width: '100%' }} /></Form.Item></Col>
           <Col xs={12} md={6}><Form.Item name="method" label="วิธีจัดส่ง"><Select options={DELIVERY_METHODS.map((m) => ({ value: m, label: m }))} /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="receiver_id" label="ผู้รับเอกสาร"><Select allowClear placeholder="ตัวเอง" options={meta?.users.map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
+          <Col xs={12} md={6}><Form.Item name="receiver_id" label="ผู้รับเอกสาร"><Select allowClear placeholder="ตัวเอง" options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="note" label="หมายเหตุใบรับ"><Input /></Form.Item></Col>
         </Row>
       </Form>
@@ -186,7 +186,8 @@ export function Intake() {
     if (presetClient && r.client_id !== presetClient) return false;
     const c = cl.find((x) => x.id === r.client_id);
     if (owner && c?.owner_id !== owner) return false;
-    return !q || (!!c && clientName(c).toLowerCase().includes(q.toLowerCase()));
+    const ql = q.toLowerCase();
+    return !q || (!!c && clientName(c).toLowerCase().includes(ql)) || String((r as { doc_no?: string }).doc_no ?? '').toLowerCase().includes(ql) || String((r as { item?: string }).item ?? '').toLowerCase().includes(ql);
   });
   const setParam = (k: string, v: string | null) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); };
   const tab = sp.get('tab') === 'missing' ? 'missing' : 'receipts';
@@ -197,8 +198,8 @@ export function Intake() {
         title="รับ-ส่งเอกสาร" sub="ทะเบียนคุมการรับเอกสาร และรายการที่ยังไม่ได้รับจากลูกค้า · เลขที่ใบรับรันแยกตาม บ.บัญชีของลูกค้า"
         extra={<>
           {presetClient && <Tag closable onClose={() => setParam('client', null)}>{clientName(cl.find((c) => c.id === presetClient) ?? { prefix: '', name: '' })}</Tag>}
-          <Input.Search placeholder="ค้นหาบริษัท" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: 200 }} />
-          <Select placeholder="ผู้รับผิดชอบ" allowClear style={{ width: 150 }} value={owner} onChange={setOwner} options={meta?.users.map((u) => ({ value: u.id, label: u.name }))} />
+          <Input.Search placeholder="ค้นหาบริษัท / เลขที่ / รายการ" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: 240 }} />
+          <Select placeholder="ผู้รับผิดชอบ" allowClear style={{ width: 150 }} value={owner} onChange={setOwner} options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} />
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)} disabled={!canWrite}>บันทึกใบรับ-ส่งเอกสาร</Button>
         </>}
       />
@@ -309,7 +310,7 @@ export function Monthly() {
         title="งานประจำเดือนภาษี" sub={data ? `สถานะยื่นภาษี ยอดที่ต้องแจ้งลูกค้า และการเก็บค่าบริการ · ยื่นออนไลน์ภายใน ${thDate(data.due)}` : undefined}
         extra={<>
           <DatePicker picker="month" format="เดือนภาษี MMMM BBBB" allowClear={false} value={p ? dayjs(p + '-01') : null} onChange={(d) => d && setPeriod(d.format('YYYY-MM'))} style={{ width: 210 }} />
-          <Select placeholder="ผู้รับผิดชอบ" allowClear style={{ width: 150 }} value={owner} onChange={setOwner} options={meta?.users.map((u) => ({ value: u.id, label: u.name }))} />
+          <Select placeholder="ผู้รับผิดชอบ" allowClear style={{ width: 150 }} value={owner} onChange={setOwner} options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} />
           <Input.Search placeholder="ค้นหาบริษัท" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: 180 }} />
         </>}
       />
@@ -439,7 +440,7 @@ export function Yearly() {
         title={`ปิดงบประจำปี ${year ? year + 543 : ''}`} sub={year ? `งบสิ้นงวดปี ${year + 543} ยื่นภายในปี ${year + 544} · วันที่ยื่นมาจากรอบปิดงบที่ลูกค้าอยู่` : undefined}
         extra={<>
           <Select value={year ?? undefined} onChange={setFy} style={{ width: 130 }} options={years.map((y) => ({ value: y, label: `งบปี ${y + 543}` }))} aria-label="ปีบัญชี" />
-          <Select placeholder="ผู้ปิดงบ" allowClear style={{ width: 150 }} value={owner} onChange={setOwner} options={meta?.users.map((u) => ({ value: u.id, label: u.name }))} />
+          <Select placeholder="ผู้ปิดงบ" allowClear style={{ width: 150 }} value={owner} onChange={setOwner} options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} />
           <Input.Search placeholder="ค้นหาบริษัท" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: 180 }} />
           <Button icon={<SettingOutlined />} onClick={() => nav(`/settings?tab=groups&fy=${year}`)}>ตั้งวันที่รอบปิดงบ</Button>
         </>}
@@ -473,7 +474,7 @@ export function Yearly() {
           { key: 'incentive', label: 'Incentive ปิดงบเร็ว', children: (
             <>
               <Typography.Paragraph type="secondary">นับรายที่ยื่นครบทุกแบบแล้ว ตามเดือนที่ยื่นครบ: {Object.entries(INCENTIVE).map(([m, v]) => `${MONTH_SHORT[Number(m) - 1]} ${v}`).join(' · ')} บาทต่อราย</Typography.Paragraph>
-              <Table size="small" rowKey="closer_id" pagination={false} dataSource={(meta?.users ?? []).map((u) => data?.incentive.find((i) => i.closer_id === u.id) ?? { closer_id: u.id, count: 0, amount: 0 })} columns={[
+              <Table size="small" rowKey="closer_id" pagination={false} dataSource={activeUsers(meta).map((u) => data?.incentive.find((i) => i.closer_id === u.id) ?? { closer_id: u.id, count: 0, amount: 0 })} columns={[
                 { title: 'ผู้ปิดงบ', key: 'n', render: (_: unknown, r: any) => userName(meta, r.closer_id) },
                 { title: 'ยื่นครบแล้ว (ราย)', dataIndex: 'count', align: 'right' },
                 { title: 'Incentive (บาท)', dataIndex: 'amount', align: 'right', render: (v: number) => v.toLocaleString('th-TH') },
@@ -488,7 +489,7 @@ export function Yearly() {
             <Row gutter={12}>
               <Col xs={24} sm={12}><Typography.Text type="secondary">รอบปิดงบ</Typography.Text><Select style={{ width: '100%' }} value={editRow.group_id ?? ''} disabled={!canWrite} onChange={(v) => setGroup(editRow, v || null)} options={groupOpts} aria-label="รอบปิดงบ" /></Col>
               <Col xs={24} sm={12}><Typography.Text type="secondary">ผู้ปิดงบ</Typography.Text><Select style={{ width: '100%' }} allowClear value={editRow.closer_id ?? undefined} disabled={!canWrite} aria-label="ผู้ปิดงบ"
-                onChange={async (v) => { try { await api.put(`/work/yearly/${editRow.client.id}/${year}`, { closer_id: v ?? null }); reload(); } catch (e) { message.error(errMsg(e)); } }} options={meta?.users.map((u) => ({ value: u.id, label: u.name }))} /></Col>
+                onChange={async (v) => { try { await api.put(`/work/yearly/${editRow.client.id}/${year}`, { closer_id: v ?? null }); reload(); } catch (e) { message.error(errMsg(e)); } }} options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} /></Col>
             </Row>
             <StepsEditor clientId={editRow.client.id} fy={year} steps={editRow.steps} onSaved={() => reload()} />
           </Space>

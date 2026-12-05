@@ -34,7 +34,7 @@ export const useModule = (m: string) => !!(useAuth().me?.tenant?.modules as Reco
 export interface Meta {
   today: string; defaultPeriod: string; defaultFy: number;
   firms: { id: string; name: string; short_name: string }[];
-  users: { id: string; name: string }[];
+  users: { id: string; name: string; active: boolean }[];
   auditors: { id: string; name: string; license_no: string | null; active: number }[];
 }
 let meta: Meta | null = null;
@@ -57,6 +57,8 @@ export function useMeta() {
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return key === metaKey ? m : null;
 }
+/** ผู้ใช้ที่ยังใช้งานอยู่ (สำหรับตัวเลือก) — คนที่ปิดใช้งานแล้วยังแสดงชื่อในตารางได้ */
+export const activeUsers = (m: Meta | null) => (m?.users ?? []).filter((u) => u.active);
 export const userName = (m: Meta | null, id: string | null | undefined) => (id && m?.users.find((u) => u.id === id)?.name) || '–';
 
 /* ---------- ตัวกรอง บ.บัญชี (แถบด้านบน) จำไว้ในเครื่อง ---------- */

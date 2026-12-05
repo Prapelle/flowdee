@@ -72,7 +72,7 @@ workRoutes.get('/meta', async (c) => {
   return c.json({
     today: todayTH(), defaultPeriod: defaultPeriod(), defaultFy: defaultFy(),
     firms: fs.map((f) => ({ id: f.id, name: f.name, short_name: f.short_name })),
-    users: us.filter((u) => u.active).map((u) => ({ id: u.id, name: u.name || u.email })),
+    users: us.map((u) => ({ id: u.id, name: (u.name || u.email) + (u.active ? '' : ' (ปิดใช้งาน)'), active: !!u.active })),
     auditors: ads,
   });
 });

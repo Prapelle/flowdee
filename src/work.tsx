@@ -10,7 +10,7 @@ import dayjs from 'dayjs';
 import { api, downloadFile } from './api';
 import { useAuth } from './auth';
 import { PageHead } from './shell';
-import { firmShort, reloadMeta, useCanWrite, useFirm, useFirmPath, useLoad, useManager, useMeta, useModule, userName } from './hooks';
+import { activeUsers, firmShort, reloadMeta, useCanWrite, useFirm, useFirmPath, useLoad, useManager, useMeta, useModule, userName } from './hooks';
 import { copyText, errMsg, fbytes, fdate, fdatetime, FormModal, ThDate } from './ui';
 import { downloadCsv, readTable } from './xlsx';
 import {
@@ -193,7 +193,7 @@ export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: C
         <Col xs={16} md={12}><Form.Item name="name" label="ชื่อบริษัท / ชื่อลูกค้า" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input maxLength={200} /></Form.Item></Col>
         <Col xs={14} md={6}><Form.Item name="tax_id" label="เลขนิติบุคคล / เลขผู้เสียภาษี" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]}><Input maxLength={13} inputMode="numeric" /></Form.Item></Col>
         <Col xs={10} md={3}><Form.Item name="branch" label="สาขา"><Input placeholder="สนญ." /></Form.Item></Col>
-        <Col xs={12} md={5}><Form.Item name="owner_id" label="ผู้รับผิดชอบ"><Select allowClear options={meta?.users.map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="owner_id" label="ผู้รับผิดชอบ"><Select allowClear options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
         <Col xs={12} md={5}><Form.Item name="auditor_id" label="ผู้สอบบัญชี"><Select allowClear placeholder="ไม่มี" options={meta?.auditors.filter((a) => a.active || a.id === initial?.auditor_id).map((a) => ({ value: a.id, label: a.name }))} /></Form.Item></Col>
         <Col xs={12} md={5}><Form.Item name="group_id" label={fy ? `รอบปิดงบ (งบปี ${fy + 543})` : 'รอบปิดงบ'}><Select options={[{ value: '', label: 'ยังไม่เลือก' }, ...(groups.data?.groups ?? []).map((g) => ({ value: g.id, label: g.name }))]} /></Form.Item></Col>
         <Col xs={12} md={5}><Form.Item name="fee" label="ค่าบริการทำบัญชี/เดือน (บาท)"><InputNumber min={0} step={100} style={{ width: '100%' }} /></Form.Item></Col>
@@ -235,7 +235,7 @@ function ImportModal({ open, onClose, onDone }: { open: boolean; onClose: () => 
   useEffect(() => { if (!open) { setRows(null); setCheck(null); } }, [open]);
   const template = () => downloadCsv('flowdee-แบบฟอร์มนำเข้าลูกค้า.csv', [
     IMPORT_COLS.map((c) => c[1]),
-    ['บจก.', 'ตัวอย่าง เทรดดิ้ง', '0105560000001', 'สนญ.', meta?.firms[0]?.short_name ?? '', meta?.users[0]?.name ?? '', meta?.auditors[0]?.name ?? '', 3500, 'หัก', 'สนง.', '12-31', 'คุณสมชาย', '081-234-5678', '', 'กลุ่ม LINE ตัวอย่าง', '', ''],
+    ['บจก.', 'ตัวอย่าง เทรดดิ้ง', '0105560000001', 'สนญ.', meta?.firms[0]?.short_name ?? '', activeUsers(meta)[0]?.name ?? '', meta?.auditors[0]?.name ?? '', 3500, 'หัก', 'สนง.', '12-31', 'คุณสมชาย', '081-234-5678', '', 'กลุ่ม LINE ตัวอย่าง', '', ''],
   ]);
   const pick = async (file: File) => {
     setBusy(true); setCheck(null);
@@ -302,7 +302,7 @@ export function Clients() {
         title="บริษัทลูกค้า" sub={data ? `${list.length} ราย คลิกแถวเพื่อเปิด Profile · ใช้งาน ${active} / ${data.limit} ราย` : undefined}
         extra={<>
           <Input.Search placeholder="ค้นหาชื่อหรือเลขนิติบุคคล" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: 230 }} />
-          <Select placeholder="ผู้รับผิดชอบ" allowClear style={{ width: 150 }} value={owner} onChange={setOwner} options={meta?.users.map((u) => ({ value: u.id, label: u.name }))} />
+          <Select placeholder="ผู้รับผิดชอบ" allowClear style={{ width: 150 }} value={owner} onChange={setOwner} options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} />
           <Checkbox checked={showAll} onChange={(e) => setShowAll(e.target.checked)}>รวมที่เลิกจ้าง</Checkbox>
           <Button icon={<ImportOutlined />} onClick={() => setSp({ import: '1' })} disabled={!canWrite}>นำเข้าจาก Excel</Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)} disabled={!canWrite}>เพิ่มบริษัท</Button>
