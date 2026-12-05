@@ -16,6 +16,7 @@ import { MODULES, STATUS_LABEL } from '../shared/catalog';
 import { Bell, ClientProfile, Clients, Dashboard, FirmPicker, Settings } from './work';
 import { Intake, Monthly, Yearly } from './work2';
 import { reloadMeta } from './hooks';
+import { PushCard } from './push';
 
 function SubscriptionBanner() {
   const { me } = useAuth();
@@ -541,6 +542,7 @@ function Account() {
           <Descriptions.Item label="สถานะสำนักงาน">{me?.tenant && STATUS_LABEL[me.tenant.status.status]}</Descriptions.Item>
         </Descriptions>
       </Card>
+      {!me?.impersonator && <PushCard />}
       {!me?.impersonator && <Card title="เปลี่ยนรหัสผ่าน"><ChangePasswordForm /></Card>}
     </>
   );

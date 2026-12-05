@@ -13,6 +13,7 @@ import { PageHead } from './shell';
 import { activeUsers, firmShort, reloadMeta, useCanWrite, useFirm, useFirmPath, useLoad, useManager, useMeta, useModule, userName } from './hooks';
 import { copyText, errMsg, fbytes, fdate, fdatetime, FormModal, ThDate } from './ui';
 import { downloadCsv, readTable } from './xlsx';
+import { PushNudge } from './push';
 import {
   baht, CLIENT_PREFIXES, clientName, FILE_CATS, FORMS, missingMessage, mTone, periodLabel, RESETS, thDate,
 } from '../shared/accounting';
@@ -108,6 +109,7 @@ export function Dashboard() {
   const m = data.monthly;
   return (
     <>
+      {!me?.impersonator && <PushNudge onOpen={() => nav('/account')} />}
       <PageHead title={`สวัสดี ${me!.user.name}`} sub={`งานที่ต้องตามของทั้งสำนักงาน ณ ${thDate(data.today)}${firm ? ` · ${firmShort(meta, firm)}` : ''}`} />
       {!meta?.auditors.length && manager && (
         <Alert type="info" showIcon style={{ marginBottom: 16 }} message="เริ่มต้นใช้งาน: ตั้งเลขที่เอกสาร ผู้สอบบัญชี และรอบปิดงบ แล้วเพิ่มหรือนำเข้าบริษัทลูกค้า"

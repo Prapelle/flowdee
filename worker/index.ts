@@ -7,6 +7,8 @@ import { authRoutes } from './routes/auth';
 import { adminRoutes } from './routes/admin';
 import { appRoutes } from './routes/app';
 import { workRoutes } from './routes/work';
+import { pushRoutes } from './routes/push';
+import { runMorningDigest } from './lib/notify';
 import { runDaily } from './cron';
 
 const app = new Hono<AppEnv>();
@@ -23,6 +25,8 @@ app.route('/api/admin', adminRoutes);
 app.use('/api/app/*', requireSession);
 app.route('/api/app', appRoutes as unknown as Hono<AppEnv>);
 
+app.route('/api/push', pushRoutes);
+
 app.use('/api/work/*', requireSession);
 app.route('/api/work', workRoutes as unknown as Hono<AppEnv>);
 
@@ -37,6 +41,8 @@ app.onError((err, c) => {
 export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(runDaily(env).then((r) => console.log('daily', JSON.stringify(r))));
+    // 17:05 UTC = 00:05 น. ไทย (สถานะ Subscription) · 01:00 UTC = 08:00 น. ไทย (สรุปงานบนมือถือ)
+    if (_event.cron === '0 1 * * *') ctx.waitUntil(runMorningDigest(env).then((r) => console.log('digest', JSON.stringify(r))));
+    else ctx.waitUntil(runDaily(env).then((r) => console.log('daily', JSON.stringify(r))));
   },
 } satisfies ExportedHandler<Env>;

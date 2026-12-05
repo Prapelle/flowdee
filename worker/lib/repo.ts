@@ -96,6 +96,7 @@ export const tenants = {
   async purge(db: DB, id: string) {
     const stmts = [
       db.prepare('DELETE FROM notification_reads WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?)').bind(id),
+      db.prepare('DELETE FROM push_subs WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?)').bind(id),
       db.prepare('DELETE FROM doc_counters WHERE firm_id IN (SELECT id FROM firms WHERE tenant_id = ?)').bind(id),
       ...[...PHASE1_TABLES, 'usage_counters', 'audit_logs', 'payments', 'files', 'firms', 'tenant_modules', 'sessions'].map((tb) =>
         db.prepare(`DELETE FROM ${tb} WHERE tenant_id = ?`).bind(id),

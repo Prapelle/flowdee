@@ -1,0 +1,80 @@
+// สร้างรายการแจ้งเตือนของสำนักงาน (ใช้ทั้งกระดิ่งในเว็บ ภาพรวม และแจ้งเตือนบนมือถือทุกเช้า)
+import type { TenantCtx } from './tenant';
+import { clients, comments, groups, missing, monthly, yearly } from './repo-work';
+import { addDays, todayTH } from '../../shared/catalog';
+import { clientName, FORMS, formInfo, fyEndDate, M_DONE, periodLabel, thDate, type FormKey } from '../../shared/accounting';
+
+/** งวดที่กำลังทำ = เดือนก่อนหน้า (ยื่นภาษีเดือน ม.ค. ในเดือน ก.พ.) */
+export const defaultPeriod = (today = todayTH()) => { const d = new Date(today.slice(0, 7) + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); };
+/** ปีบัญชีที่กำลังปิด: ตั้งแต่ มิ.ย. ขึ้นไปเริ่มเตรียมปิดงบปีนี้ */
+export const defaultFy = (today = todayTH()) => (Number(today.slice(5, 7)) >= 6 ? Number(today.slice(0, 4)) : Number(today.slice(0, 4)) - 1);
+/** กำหนดยื่นภาษีรายเดือนแบบออนไลน์: วันที่ 15 ของเดือนถัดจากงวด */
+export const monthlyDue = (period: string) => { const d = new Date(period + '-15T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 1); return d.toISOString().slice(0, 10); };
+
+// kind: ต้องทำ (todo) / ต้องตรวจ (review) / งานค้าง (overdue) ตาม mockup
+export type Kind = 'todo' | 'review' | 'overdue';
+export interface Notice { key: string; kind: Kind; type: 'follow' | 'missing' | 'monthly' | 'form' | 'group' | 'plan'; title: string; detail: string; date: string | null; client_id: string | null; owner_id: string | null; href: string }
+
+export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | null): Promise<Notice[]> {
+  const tId = t.tenant.id;
+  const today = todayTH();
+  const cls = await clients.list(db, tId, false, firm);
+  const cById = new Map(cls.map((x) => [x.id, x]));
+  const out: Notice[] = [];
+  const nm = (id: string) => clientName(cById.get(id)!);
+  const days = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 864e5);
+
+  if (t.modules.M2)
+    for (const f of await comments.openFollows(db, tId, addDays(today, 3))) {
+      if (!cById.has(f.client_id)) continue;
+      out.push({ key: `fu:${f.id}:${f.follow_date}`, kind: f.follow_date! < today ? 'overdue' : 'todo', type: 'follow', title: `ติดตาม: ${f.body.slice(0, 70)}`, detail: nm(f.client_id), date: f.follow_date, client_id: f.client_id, owner_id: f.user_id, href: `/clients/${f.client_id}` });
+    }
+  if (t.modules.M3)
+    for (const m of await missing.list(db, tId)) {
+      if (m.done || !m.due_date || days(m.due_date) > 7 || !cById.has(m.client_id)) continue;
+      out.push({ key: `ms:${m.id}:${m.due_date}`, kind: m.due_date < today ? 'overdue' : 'todo', type: 'missing', title: `ตามเอกสาร: ${m.item}${m.period ? ` (${periodLabel(m.period)})` : ''}`, detail: nm(m.client_id), date: m.due_date, client_id: m.client_id, owner_id: cById.get(m.client_id)!.owner_id, href: `/clients/${m.client_id}` });
+    }
+  if (t.modules.M4) {
+    const period = defaultPeriod(today), due = monthlyDue(period), pl = periodLabel(period);
+    const rows = new Map((await monthly.forPeriod(db, tId, period)).map((r) => [r.client_id, r]));
+    for (const cl of cls) {
+      const st = rows.get(cl.id)?.status ?? 'รอเอกสาร';
+      const base = { date: due, client_id: cl.id, owner_id: cl.owner_id, detail: clientName(cl), href: '/monthly', type: 'monthly' as const };
+      if (st === 'รอตรวจก่อนยื่น') out.push({ ...base, key: `mr:${cl.id}:${period}`, kind: 'review', title: `ตรวจงานภาษี ${pl} ก่อนยื่น` });
+      else if (st === 'ลูกค้าโอนแล้วรอสนง.ชำระ') out.push({ ...base, key: `mp:${cl.id}:${period}`, kind: today > due ? 'overdue' : 'todo', title: `ชำระภาษีแทนลูกค้า ${pl}` });
+      else if (st === 'รอคอนเฟิร์ม') out.push({ ...base, key: `mc:${cl.id}:${period}`, kind: 'todo', title: `รอลูกค้าคอนเฟิร์มยอดภาษี ${pl}` });
+      else if (!M_DONE.includes(st) && today > due) out.push({ ...base, key: `mo:${cl.id}:${period}`, kind: 'overdue', title: `ภาษี ${pl} ยังไม่ปิดงาน เกินกำหนดยื่น ${thDate(due)}` });
+    }
+  }
+  if (t.modules.M5) {
+    const cur = defaultFy(today);
+    for (const fy of [cur, cur - 1]) {
+      const [rows, gs] = await Promise.all([yearly.forYear(db, tId, fy), groups.list(db, tId, fy)]);
+      const gById = new Map(gs.map((g) => [g.id, g]));
+      const byId = new Map(rows.map((r) => [r.client_id, r]));
+      for (const cl of cls) {
+        const y = byId.get(cl.id);
+        if (fy !== cur && !y) continue; // ปีก่อนที่ไม่ได้ติดตามในระบบ ไม่ต้องเตือน
+        const owner = y?.closer_id ?? cl.owner_id;
+        const g = y?.group_id ? gById.get(y.group_id) ?? null : null;
+        const end = fyEndDate(fy, cl.fy_end);
+        if (fy === cur && !g && cl.prefix !== 'บุคคล' && gs.length)
+          out.push({ key: `ng:${cl.id}:${fy}`, kind: 'todo', type: 'group', title: `ยังไม่เลือกรอบปิดงบปี ${fy + 543}`, detail: clientName(cl), date: addDays(end, 90), client_id: cl.id, owner_id: owner, href: `/clients/${cl.id}` });
+        for (const f of FORMS) {
+          const x = formInfo(cl.prefix, f.key as FormKey, end, g, today);
+          if (!x.due) continue;
+          if (x.date && x.date > x.due)
+            out.push({ key: `yl:${cl.id}:${fy}:${f.key}:${x.date}`, kind: 'overdue', type: 'form', title: `${f.name} ${x.date <= today ? 'ยื่นเกินกำหนด' : 'นัดยื่นเกินกำหนด'} มีค่าปรับ`, detail: `${clientName(cl)} · กำหนด ${thDate(x.due)}`, date: x.due, client_id: cl.id, owner_id: owner, href: '/yearly' });
+          else if (!x.date && days(x.due) <= 30)
+            out.push({ key: `yd:${cl.id}:${fy}:${f.key}`, kind: x.due < today ? 'overdue' : 'todo', type: 'form', title: `ยังไม่กำหนดวันยื่น ${f.name}`, detail: `${clientName(cl)} · กำหนด ${thDate(x.due)}`, date: x.due, client_id: cl.id, owner_id: owner, href: '/yearly' });
+        }
+      }
+    }
+  }
+  const st = t.status;
+  if ((t.role === 'owner' || t.role === 'admin') && (st.expiring || st.status === 'grace' || st.status === 'suspended'))
+    out.push({ key: `plan:${t.tenant.expires_at}:${st.status}`, kind: st.status === 'trial' || st.status === 'active' ? 'todo' : 'overdue', type: 'plan', title: 'Subscription ใกล้หมดอายุ', detail: `หมดอายุ ${thDate(t.tenant.expires_at)}`, date: t.tenant.expires_at, client_id: null, owner_id: null, href: '/plan' });
+  const ord = { overdue: 0, review: 1, todo: 2 };
+  return out.sort((a, b) => ord[a.kind] - ord[b.kind] || (a.date ?? '').localeCompare(b.date ?? ''));
+}
+

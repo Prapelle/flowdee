@@ -24,7 +24,7 @@ bucket_name = "flowdee-files"
 
 [triggers]
 # 17:05 UTC = 00:05 น. เวลาไทย: อัปเดตสถานะ Subscription รายวัน
-crons = ["5 17 * * *"]
+crons = ["5 17 * * *", "0 1 * * *"]
 
 [vars]
 APP_NAME = "flowdee"

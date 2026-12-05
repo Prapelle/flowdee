@@ -7,6 +7,9 @@ import { AuthProvider, useAuth } from './auth';
 import { ChangePasswordPage, LoginPage, SetupPage } from './pages/public';
 import { TenantApp } from './tenant';
 import { AdminApp } from './admin';
+import { registerServiceWorker } from './push';
+
+registerServiceWorker();
 
 export const theme = {
   token: {
