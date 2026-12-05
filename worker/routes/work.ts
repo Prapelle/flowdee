@@ -641,23 +641,33 @@ workRoutes.get('/calendar', async (c) => {
   if (!isPeriod(month)) fail(400, 'เดือนไม่ถูกต้อง');
   const from = `${month}-01`, to = `${month}-31`;
   const inM = (d: string | null | undefined): d is string => !!d && d >= from && d <= to;
-  const cls = await clients.list(db, t, false, firmQ(c));
+  const y = Number(month.slice(0, 4));
+  const pd = new Date(from + 'T00:00:00Z'); pd.setUTCMonth(pd.getUTCMonth() - 1);
+  const period = pd.toISOString().slice(0, 7);
+  const none = Promise.resolve(null);
+  // ดึงทุกส่วนพร้อมกัน
+  const [cls, monRows, yA, gA, yB, gB, follows, missAll] = await Promise.all([
+    clients.list(db, t, false, firmQ(c)),
+    tc.modules.M4 ? monthly.forPeriod(db, t, period) : none,
+    tc.modules.M5 ? yearly.forYear(db, t, y) : none, tc.modules.M5 ? groups.list(db, t, y) : none,
+    tc.modules.M5 ? yearly.forYear(db, t, y - 1) : none, tc.modules.M5 ? groups.list(db, t, y - 1) : none,
+    tc.modules.M2 ? comments.openFollows(db, t, to) : none,
+    tc.modules.M3 ? missing.list(db, t) : none,
+  ]);
   const cById = new Map(cls.map((x) => [x.id, x]));
   const ev: CalEvent[] = [];
   if (tc.modules.M4) {
     // งวดที่ครบกำหนดในเดือนนี้ = เดือนก่อนหน้า
-    const d = new Date(from + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() - 1);
-    const period = d.toISOString().slice(0, 7), due = monthlyDue(period);
-    const rows = new Map((await monthly.forPeriod(db, t, period)).map((r) => [r.client_id, r]));
+    const due = monthlyDue(period);
+    const rows = new Map((monRows ?? []).map((r) => [r.client_id, r]));
     for (const cl of cls) {
       const r = rows.get(cl.id), st = r?.status ?? 'รอเอกสาร', done = M_DONE.includes(st);
       ev.push({ date: due, kind: 'monthly', title: `ยื่นภาษีรายเดือน ${periodLabel(period)}`, detail: `${clientName(cl)} · ${st}${r?.review_state === 'returned' ? ' (ตีกลับ)' : ''}`, client_id: cl.id, owner_id: cl.owner_id, done, late: !done && today > due, href: '/monthly' });
     }
   }
   if (tc.modules.M5) {
-    const y = Number(month.slice(0, 4));
     for (const fy of [y, y - 1]) {
-      const [rows, gs] = await Promise.all([yearly.forYear(db, t, fy), groups.list(db, t, fy)]);
+      const rows = (fy === y ? yA : yB) ?? [], gs = (fy === y ? gA : gB) ?? [];
       const gById = new Map(gs.map((g) => [g.id, g]));
       const yBy = new Map(rows.map((r) => [r.client_id, r]));
       for (const cl of cls) {
@@ -674,10 +684,10 @@ workRoutes.get('/calendar', async (c) => {
     }
   }
   if (tc.modules.M2)
-    for (const f of await comments.openFollows(db, t, to))
+    for (const f of follows ?? [])
       if (inM(f.follow_date) && cById.has(f.client_id)) ev.push({ date: f.follow_date, kind: 'follow', title: `ติดตาม: ${f.body.slice(0, 60)}`, detail: clientName(cById.get(f.client_id)!), client_id: f.client_id, owner_id: f.user_id, done: false, late: f.follow_date < today, href: `/clients/${f.client_id}` });
   if (tc.modules.M3)
-    for (const m of await missing.list(db, t))
+    for (const m of missAll ?? [])
       if (!m.done && inM(m.due_date) && cById.has(m.client_id)) ev.push({ date: m.due_date, kind: 'missing', title: `ตามเอกสาร: ${m.item}`, detail: clientName(cById.get(m.client_id)!), client_id: m.client_id, owner_id: cById.get(m.client_id)!.owner_id, done: false, late: m.due_date < today, href: `/clients/${m.client_id}` });
   ev.sort((a, b) => a.date.localeCompare(b.date) || Number(a.done) - Number(b.done));
   return c.json({ month, today, events: ev });

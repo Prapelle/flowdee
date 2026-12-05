@@ -5,7 +5,9 @@ import { App as AntApp, ConfigProvider, Spin } from 'antd';
 import thTH from 'antd/locale/th_TH';
 import { AuthProvider, useAuth } from './auth';
 import { ChangePasswordPage, LoginPage, SetupPage } from './pages/public';
-const TenantApp = lazy(() => import('./tenant').then((m) => ({ default: m.TenantApp })));
+// เริ่มโหลดหน้าสำนักงานพร้อมกับตรวจการล็อกอิน (ไม่ต้องรอต่อคิว)
+const tenantChunk = import('./tenant');
+const TenantApp = lazy(() => tenantChunk.then((m) => ({ default: m.TenantApp })));
 const AdminApp = lazy(() => import('./admin').then((m) => ({ default: m.AdminApp })));
 import { registerServiceWorker } from './push';
 
