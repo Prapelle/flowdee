@@ -98,6 +98,16 @@ await o.getByText('ค้างเก็บ', { exact: true }).first().waitFor()
 await o.waitForTimeout(1500); await o.screenshot({ path: `${OUT}/p4-owner-dbg.png`, fullPage: true }); await o.getByText(/ลูกค้าทดสอบ 4/).first().waitFor();
 ok(await o.getByText(/ลูกค้าค้างชำระค่าบริการ \(3\)/).count() === 1, 'Dashboard เจ้าของ: ลูกค้าค้างชำระ 3 ราย');
 await o.screenshot({ path: `${OUT}/p4-owner.png`, fullPage: true });
+await o.getByLabel('ค้นหา').click();
+await o.getByLabel('ค้นหา').fill('ทดสอบ 3');
+await o.locator('.ant-select-item-option').filter({ hasText: 'ลูกค้าทดสอบ 3' }).first().click();
+await o.waitForURL(/\/clients\/c_/);
+ok(true, 'ค้นหาลูกค้าจากแถบด้านบนแล้วเปิด Profile');
+await o.keyboard.press('Control+k');
+await o.keyboard.type('ปฏิทิน');
+await o.locator('.ant-select-item-option').filter({ hasText: 'ปฏิทินกำหนดยื่น' }).first().click();
+await o.waitForURL(/\/calendar/);
+ok(true, 'Ctrl+K ค้นหาเมนู');
 await o.getByRole('menuitem', { name: 'คู่มือการใช้งาน' }).click();
 await o.getByText('เริ่มต้นใช้งาน (ตั้งค่าครั้งแรก)').waitFor();
 ok(true, 'คู่มือการใช้งานอยู่ในเมนู');
@@ -105,6 +115,12 @@ await o.screenshot({ path: `${OUT}/p4-manual.png` });
 ok(await a.getByRole('menuitem', { name: 'Dashboard เจ้าของ' }).count() === 0, 'พนักงานไม่เห็นเมนู Dashboard เจ้าของ');
 
 const mob = await page(aEmail, 'Staff12345', { width: 390, height: 844 });
+await mob.getByRole('navigation', { name: 'เมนูหลัก' }).getByRole('button', { name: /งานเดือน/ }).click();
+await mob.waitForURL(/\/monthly/);
+await mob.getByText('บจก. ลูกค้าทดสอบ 2').click();
+await mob.locator('.ant-drawer:visible').getByText('ผู้ทำ → ผู้ตรวจ').waitFor();
+ok(true, 'มือถือ: แถบเมนูล่าง + รายการงานประจำเดือนแบบการ์ด เปิดรายละเอียดได้');
+await mob.locator('.ant-drawer:visible .ant-drawer-close').click();
 for (const path of ['/calendar', '/manual', '/monthly']) {
   await mob.goto(BASE + path); await mob.waitForTimeout(900);
   const over = await mob.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

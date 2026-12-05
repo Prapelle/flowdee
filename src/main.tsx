@@ -11,15 +11,39 @@ import { registerServiceWorker } from './push';
 
 registerServiceWorker();
 
+/** โทนสว่าง เมนูขาว สีหลักเขียวหยก — ใช้ token ของ Ant Design ทั้งระบบ */
 export const theme = {
   token: {
-    colorPrimary: '#0f6b5c',
-    colorInfo: '#1a579c',
-    borderRadius: 6,
+    colorPrimary: '#127A5E',
+    colorInfo: '#1D63B8',
+    colorSuccess: '#2E8B57',
+    colorWarning: '#C98A0B',
+    colorError: '#C8372D',
+    colorLink: '#127A5E',
+    colorTextBase: '#18241F',
+    colorBgLayout: '#F5F7F6',
+    colorBorder: '#DDE4E0',
+    colorBorderSecondary: '#E8EDEA',
+    borderRadius: 8,
+    borderRadiusLG: 10,
     fontFamily: '"IBM Plex Sans Thai", "Noto Sans Thai", Tahoma, sans-serif',
-    colorBgLayout: '#f2f5f3',
+    fontSize: 14,
+    controlHeight: 34,
+    boxShadowTertiary: '0 1px 2px rgba(24, 36, 31, 0.04)',
   },
-  components: { Layout: { siderBg: '#0f2a24', headerBg: '#ffffff' }, Menu: { darkItemBg: '#0f2a24', darkSubMenuItemBg: '#0b211c', darkItemSelectedBg: '#0f6b5c' } },
+  components: {
+    Layout: { siderBg: '#FFFFFF', headerBg: '#FFFFFF', bodyBg: '#F5F7F6', headerHeight: 56 },
+    Menu: { itemBg: 'transparent', itemSelectedBg: '#E7F3EE', itemSelectedColor: '#0E6049', itemHoverBg: '#F1F5F3', itemColor: '#3C4A44', groupTitleColor: '#8A9790', groupTitleFontSize: 12, itemHeight: 38, itemMarginInline: 8, itemBorderRadius: 8, subMenuItemBg: 'transparent', iconSize: 15, activeBarBorderWidth: 0 },
+    Card: { headerFontSize: 15, headerHeightSM: 42, paddingLG: 20 },
+    Table: { headerBg: '#F7F9F8', headerColor: '#5B6B64', headerSplitColor: 'transparent', rowHoverBg: '#F4F8F6', cellPaddingBlockSM: 8 },
+    Statistic: { titleFontSize: 13, contentFontSize: 26 },
+    Tabs: { horizontalItemGutter: 24 },
+    Segmented: { itemSelectedBg: '#FFFFFF', trackBg: '#ECF0EE' },
+    Button: { primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none', fontWeight: 500 },
+    Tag: { defaultBg: '#F1F4F2' },
+    Drawer: { paddingLG: 20 },
+    Typography: { titleMarginBottom: 0 },
+  },
 };
 
 function Root() {

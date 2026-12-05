@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>flowdee</title>
-    <meta name="theme-color" content="#0f6b5c" />
+    <meta name="theme-color" content="#FFFFFF" />
     <meta name="description" content="ระบบบริหารงานสำนักงานบัญชี" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/favicon.png" />
@@ -17,7 +17,20 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" />
     <style>
       html, body, #root { height: 100%; margin: 0; }
-      body { background: #f2f5f3; }
+      body { background: #F5F7F6; -webkit-font-smoothing: antialiased; }
+      .ant-card { box-shadow: 0 1px 2px rgba(24,36,31,.04); }
+      .ant-statistic-content { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+      .ant-table { font-variant-numeric: tabular-nums; }
+      :focus-visible { outline: 2px solid #127A5E; outline-offset: 2px; }
+      .fd-row:hover { background: #F4F8F6; }
+      .fd-login-art { display: none; }
+      .ant-col > .ant-card:only-child { height: 100%; }
+      @media (max-width: 575px) {
+        .ant-radio-group-solid, .ant-radio-group-outline { display: flex !important; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+        .ant-radio-group-solid > .ant-radio-button-wrapper, .ant-radio-group-outline > .ant-radio-button-wrapper { flex: none; }
+      }
+      @media (min-width: 992px) { .fd-login-art { display: flex; } .fd-login-brand { display: none; } }
+      .ant-menu-light .ant-menu-item-group-title { padding-top: 14px; }
     </style>
   </head>
   <body>

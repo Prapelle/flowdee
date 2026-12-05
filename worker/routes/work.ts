@@ -628,7 +628,7 @@ workRoutes.get('/dashboard', requireModule('M6'), async (c) => {
     monthly: { done: doneM, total: cls.length, taxTotal, feeTotal, feeGot },
     yearly: { done: yDone.size, total: cls.length },
     missingOpen: miss.filter((m) => ids.has(m.client_id)).reduce((a, m) => a + m.n, 0),
-    notices: notices.slice(0, 12).map((n) => ({ ...n, mine: n.owner_id === uid || (n.kind === 'review' && !n.owner_id && isManager(c)), read: read.has(n.key) })), noticeTotal: notices.length,
+    notices: notices.slice(0, 80).map((n) => ({ ...n, mine: n.owner_id === uid || (n.kind === 'review' && !n.owner_id && isManager(c)), read: read.has(n.key) })), noticeTotal: notices.length,
     people,
   });
 });

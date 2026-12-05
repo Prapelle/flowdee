@@ -5,7 +5,7 @@ import {
   Alert, App, Button, Card, Col, Descriptions, Empty, Form, Input, Modal, Popconfirm, Progress, Radio, Row, Select, Space, Switch, Table, Tag, Typography, Upload,
 } from 'antd';
 import {
-  AppstoreOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ContainerOutlined, ShopOutlined, ToolOutlined, FileDoneOutlined, CarryOutOutlined, FundOutlined, QuestionCircleOutlined, ReadOutlined, NotificationOutlined, TranslationOutlined, SafetyCertificateOutlined, SolutionOutlined, ScheduleOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
+  AppstoreOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ContainerOutlined, ShopOutlined, ToolOutlined, FileDoneOutlined, UserOutlined, CarryOutOutlined, FundOutlined, QuestionCircleOutlined, ReadOutlined, NotificationOutlined, TranslationOutlined, SafetyCertificateOutlined, SolutionOutlined, ScheduleOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import { api, downloadFile } from './api';
 import { useAuth } from './auth';
@@ -20,6 +20,7 @@ import { PushCard } from './push';
 import { Board, English, Quality } from './km';
 import { HR, Logbook } from './hr';
 import { CalendarPage, Manual, OwnerDashboard } from './phase4';
+import { GlobalSearch } from './search';
 
 function KmRoute() {
   const { kind } = useParams();
@@ -48,6 +49,7 @@ export function TenantApp() {
   const manager = me?.tenant?.role === 'owner' || me?.tenant?.role === 'admin';
   const mod = (m: string) => !!(me?.tenant?.modules as Record<string, boolean> | undefined)?.[m];
   const loc = useLocation();
+  const navTo = useNavigate();
   const [unreadNews, setUnreadNews] = useState(0);
   useEffect(() => {
     if (!mod('M9')) return;
@@ -57,32 +59,39 @@ export function TenantApp() {
     return () => clearInterval(t);
   }, [loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   const items: NavItem[] = [
-    { key: '/', label: 'ภาพรวม', icon: <AppstoreOutlined /> },
-    { key: '/clients', label: 'บริษัทลูกค้า', icon: <ShopOutlined />, hidden: !mod('M2') },
-    { key: '/intake', label: 'รับ-ส่งเอกสาร', icon: <ContainerOutlined />, hidden: !mod('M3') },
-    { key: '/monthly', label: 'งานประจำเดือน', icon: <CalendarOutlined />, hidden: !mod('M4') },
-    { key: '/yearly', label: 'ปิดงบประจำปี', icon: <FileDoneOutlined />, hidden: !mod('M5') },
-    { key: '/calendar', label: 'ปฏิทินกำหนดยื่น', icon: <CarryOutOutlined />, hidden: !mod('M4') && !mod('M5') },
-    { key: '/owner', label: 'Dashboard เจ้าของ', icon: <FundOutlined />, hidden: !manager || !mod('M4') },
-    { key: '/settings', label: 'ตั้งค่างานบัญชี', icon: <ToolOutlined />, hidden: !mod('M1') },
-    { key: 'km', label: 'Knowledge management', icon: <ReadOutlined />, hidden: !mod('M9') && !mod('M10'), badge: unreadNews || undefined, children: [
-      { key: '/km/news', label: 'ประกาศ', icon: <NotificationOutlined />, hidden: !mod('M9'), badge: unreadNews || undefined },
-      { key: '/km/meet', label: 'รายงานการประชุม', icon: <TeamOutlined />, hidden: !mod('M9') },
-      { key: '/km/english', label: 'คลังความรู้ภาษาอังกฤษ', icon: <TranslationOutlined />, hidden: !mod('M9') },
-      { key: '/km/quality', label: 'สำนักงานบัญชีคุณภาพ', icon: <SafetyCertificateOutlined />, hidden: !mod('M9') },
-      { key: '/km/hr', label: 'แผนพัฒนาบุคลากร', icon: <SolutionOutlined />, hidden: !mod('M10') },
-      { key: '/km/log', label: 'บันทึกเหตุการณ์', icon: <ScheduleOutlined />, hidden: !mod('M10') },
+    { key: '/', label: 'ภาพรวม', short: 'ภาพรวม', icon: <AppstoreOutlined /> },
+    { key: '/clients', label: 'บริษัทลูกค้า', short: 'ลูกค้า', icon: <ShopOutlined />, hidden: !mod('M2'), group: 'งานลูกค้า' },
+    { key: '/intake', label: 'รับ-ส่งเอกสาร', icon: <ContainerOutlined />, hidden: !mod('M3'), group: 'งานลูกค้า' },
+    { key: '/monthly', label: 'งานประจำเดือน', short: 'งานเดือน', icon: <CalendarOutlined />, hidden: !mod('M4'), group: 'งานลูกค้า' },
+    { key: '/yearly', label: 'ปิดงบประจำปี', icon: <FileDoneOutlined />, hidden: !mod('M5'), group: 'งานลูกค้า' },
+    { key: '/calendar', label: 'ปฏิทินกำหนดยื่น', short: 'ปฏิทิน', icon: <CarryOutOutlined />, hidden: !mod('M4') && !mod('M5'), group: 'งานลูกค้า' },
+    { key: '/owner', label: 'Dashboard เจ้าของ', icon: <FundOutlined />, hidden: !manager || !mod('M4'), group: 'งานลูกค้า' },
+    { key: '/km/news', label: 'ประกาศ', icon: <NotificationOutlined />, hidden: !mod('M9'), badge: unreadNews || undefined, group: 'ทีมและความรู้' },
+    { key: '/km/meet', label: 'รายงานการประชุม', icon: <TeamOutlined />, hidden: !mod('M9'), group: 'ทีมและความรู้' },
+    { key: 'km', label: 'คลังความรู้', icon: <ReadOutlined />, hidden: !mod('M9'), group: 'ทีมและความรู้', children: [
+      { key: '/km/english', label: 'คำศัพท์ภาษาอังกฤษ', icon: <TranslationOutlined /> },
+      { key: '/km/quality', label: 'สำนักงานบัญชีคุณภาพ', icon: <SafetyCertificateOutlined /> },
     ] },
-    { key: '/files', label: 'ไฟล์เอกสาร', icon: <FileOutlined /> },
-    { key: '/users', label: 'ผู้ใช้', icon: <TeamOutlined /> },
-    { key: '/firms', label: 'บ.บัญชี', icon: <BankOutlined /> },
-    { key: '/audit', label: 'บันทึกการแก้ไข', icon: <AuditOutlined />, hidden: !manager },
-    { key: '/plan', label: 'แพ็กเกจของฉัน', icon: <CrownOutlined /> },
-    { key: '/account', label: 'บัญชีของฉัน', icon: <SettingOutlined /> },
-    { key: '/manual', label: 'คู่มือการใช้งาน', icon: <QuestionCircleOutlined /> },
+    { key: '/km/hr', label: 'แผนพัฒนาบุคลากร', icon: <SolutionOutlined />, hidden: !mod('M10'), group: 'ทีมและความรู้' },
+    { key: '/km/log', label: 'บันทึกเหตุการณ์', icon: <ScheduleOutlined />, hidden: !mod('M10'), group: 'ทีมและความรู้' },
+    { key: '/files', label: 'ไฟล์เอกสาร', icon: <FileOutlined />, group: 'สำนักงาน' },
+    { key: 'office', label: 'ตั้งค่าสำนักงาน', icon: <SettingOutlined />, group: 'สำนักงาน', children: [
+      { key: '/settings', label: 'ตั้งค่างานบัญชี', icon: <ToolOutlined />, hidden: !mod('M1') },
+      { key: '/users', label: 'ผู้ใช้', icon: <TeamOutlined /> },
+      { key: '/firms', label: 'บ.บัญชี', icon: <BankOutlined /> },
+      { key: '/audit', label: 'บันทึกการแก้ไข', icon: <AuditOutlined />, hidden: !manager },
+      { key: '/plan', label: 'แพ็กเกจของฉัน', icon: <CrownOutlined /> },
+    ] },
+  ];
+  const footer: NavItem[] = [{ key: '/manual', label: 'คู่มือการใช้งาน', icon: <QuestionCircleOutlined /> }];
+  const pages: NavItem[] = [...items, ...footer, { key: '/account', label: 'บัญชีของฉัน / แจ้งเตือนมือถือ', icon: <UserOutlined /> }];
+  const tabs = ['/', ...(mod('M2') ? ['/clients'] : []), ...(mod('M4') ? ['/monthly'] : []), ...(mod('M4') || mod('M5') ? ['/calendar'] : [])];
+  const userItems = [
+    { key: 'acc', icon: <UserOutlined />, label: 'บัญชีของฉัน และแจ้งเตือนมือถือ', onClick: () => navTo('/account') },
+    { key: 'man', icon: <QuestionCircleOutlined />, label: 'คู่มือการใช้งาน', onClick: () => navTo('/manual') },
   ];
   return (
-    <Shell items={items} title="ระบบบริหารงานสำนักงานบัญชี" banner={<SubscriptionBanner />} headerExtra={<><FirmPicker />{mod('M6') || mod('M2') ? <Bell /> : null}</>}>
+    <Shell items={items} footer={footer} tabs={tabs} userItems={userItems} search={<GlobalSearch pages={pages} clientsOn={mod('M2')} />} title={me?.tenant?.name ?? 'ระบบบริหารงานสำนักงานบัญชี'} banner={<SubscriptionBanner />} headerExtra={<><FirmPicker />{mod('M6') || mod('M2') ? <Bell /> : null}</>}>
       <Routes>
         <Route path="/" element={mod('M6') ? <Dashboard /> : <Home />} />
         {mod('M2') && <Route path="/clients" element={<Clients />} />}

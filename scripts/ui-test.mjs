@@ -58,9 +58,10 @@ await p.getByLabel('รหัสผ่านปัจจุบัน').fill(temp
 await p.getByLabel('รหัสผ่านใหม่', { exact: true }).fill('Owner12345');
 await p.getByLabel('ยืนยันรหัสผ่านใหม่').fill('Owner12345');
 await p.getByRole('button', { name: 'บันทึกรหัสผ่าน' }).click();
-await p.getByText('งานค้างตามผู้รับผิดชอบ').waitFor();
+await p.getByText(/^สวัสดี/).waitFor();
 await wait(400); await shot('08-office-home');
 
+await p.getByRole('menuitem', { name: 'ตั้งค่าสำนักงาน' }).click();
 await p.getByRole('menuitem', { name: 'ผู้ใช้' }).click();
 await p.getByRole('button', { name: 'เพิ่มผู้ใช้' }).click();
 await p.getByLabel('ชื่อ', { exact: true }).fill('พนักงานทดสอบ');

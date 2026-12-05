@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  App, Button, Card, Checkbox, Col, DatePicker, Descriptions, Divider, Drawer, Empty, Form, Grid, Input, InputNumber, Modal, Popconfirm, Radio, Row, Select, Space, Statistic, Table, Tabs, Tag, Tooltip, Typography,
+  App, Button, Card, Checkbox, Col, DatePicker, Descriptions, Divider, Drawer, Empty, Form, Grid, Input, InputNumber, List, Modal, Popconfirm, Radio, Row, Select, Space, Statistic, Table, Tabs, Tag, Tooltip, Typography,
 } from 'antd';
 import { CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined, PrinterOutlined, SettingOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -385,6 +385,26 @@ export function Monthly() {
           { value: 'idle', label: `ไม่มีรายการ ${count('idle')}` },
         ]} />
       </Space>
+      {!screens.md ? (
+        <Card styles={{ body: { padding: 0 } }} loading={loading && !data}>
+          <List dataSource={rows} locale={{ emptyText: 'ไม่มีรายการ' }} renderItem={(r: any) => (
+            <List.Item onClick={() => setEdit(r)} className="fd-row" style={{ cursor: 'pointer', padding: '12px 16px', display: 'block' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                <Typography.Text strong style={{ minWidth: 0 }} ellipsis>{clientName(r.client)}</Typography.Text>
+                <Typography.Text strong style={{ flex: 'none' }}>{baht(r.calc.tax)}</Typography.Text>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                <Space size={4} wrap>
+                  <Tag color={TONE_COLOR[mTone(r.m.status)]} style={{ marginInlineEnd: 0 }}>{r.m.status}</Tag>
+                  {REVIEW_TAG[r.m.review_state] && <Tag color={REVIEW_TAG[r.m.review_state][1]} style={{ marginInlineEnd: 0 }}>{REVIEW_TAG[r.m.review_state][0]}</Tag>}
+                </Space>
+                <Typography.Text type={r.m.fee_paid ? 'success' : 'secondary'} style={{ fontSize: 12, flex: 'none' }}>{r.m.fee_paid ? 'ค่าบริการชำระแล้ว' : 'ค่าบริการค้าง'}</Typography.Text>
+              </div>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>{userName(meta, r.client.owner_id)} · เอกสาร: {r.m.docs}</Typography.Text>
+            </List.Item>
+          )} />
+        </Card>
+      ) : (
       <Card styles={{ body: { padding: 0 } }}>
         <Table
           rowKey={(r) => r.client.id} loading={loading} dataSource={rows} size="small" scroll={{ x: 1580 }} pagination={false}
@@ -419,6 +439,7 @@ export function Monthly() {
           ]}
         />
       </Card>
+      )}
       <MonthlyDrawer row={edit} period={p ?? ''} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />
     </>
   );

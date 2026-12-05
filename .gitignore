@@ -8,3 +8,4 @@ backup-*.sql
 .wrangler-dev.log
 ui-shots/
 .ui-shots/
+.ui-tour/

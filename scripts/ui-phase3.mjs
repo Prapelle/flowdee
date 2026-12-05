@@ -59,7 +59,7 @@ async function pdf(p, name) {
 
 console.log('เจ้าของ: ประกาศ');
 const p = await page(email, 'Owner12345');
-ok(await p.getByRole('menuitem', { name: /Knowledge management/ }).count() > 0, 'เมนู Knowledge management');
+ok(await p.getByRole('menuitem', { name: /ประกาศ/ }).count() > 0, 'เมนูกลุ่มทีมและความรู้');
 await p.goto(BASE + '/km/news');
 await p.getByRole('button', { name: /สร้างประกาศ|เพิ่ม/ }).first().click();
 const m = p.locator('.ant-modal:visible');

@@ -97,6 +97,19 @@ export function Bell() {
 }
 
 /* ====================== ภาพรวม ====================== */
+/** วันนี้/อีก n วัน/เลย n วัน */
+const relDay = (d: string | null, today: string) => {
+  if (!d) return null;
+  const n = Math.round((Date.parse(d) - Date.parse(today)) / 864e5);
+  return n === 0 ? { text: 'วันนี้', tone: 'warn' as const } : n < 0 ? { text: `เลย ${-n} วัน`, tone: 'bad' as const } : { text: n === 1 ? 'พรุ่งนี้' : `อีก ${n} วัน`, tone: n <= 3 ? ('warn' as const) : ('ok' as const) };
+};
+const greet = () => { const h = new Date().getHours(); return h < 12 ? 'สวัสดีตอนเช้า' : h < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น'; };
+const SECTION: { kind: Notice['kind']; title: string; color: string; empty: string }[] = [
+  { kind: 'overdue', title: 'เลยกำหนด / ค้างอยู่', color: '#C8372D', empty: 'ไม่มีงานค้าง' },
+  { kind: 'review', title: 'รอคุณตรวจ', color: '#C98A0B', empty: 'ไม่มีงานรอตรวจ' },
+  { kind: 'todo', title: 'ต้องทำเร็วๆ นี้', color: '#1D63B8', empty: 'ไม่มีงานที่ใกล้ถึงกำหนด' },
+];
+
 export function Dashboard() {
   const { me } = useAuth();
   const [firm] = useFirm();
@@ -104,46 +117,96 @@ export function Dashboard() {
   const { data, loading, reload } = useLoad<any>(useFirmPath('/work/dashboard'));
   const nav = useNavigate();
   const manager = useManager();
+  const screens = Grid.useBreakpoint();
   const openNotice = useOpenNotice(reload);
+  const [scope, setScope] = useState<'mine' | 'all'>('mine');
   if (!data) return <Card loading={loading} />;
   const m = data.monthly;
+  const notices: Notice[] = data.notices;
+  const shown = notices.filter((n) => scope === 'all' || n.mine);
+  const mineCount = notices.filter((n) => n.mine).length;
+  const due = relDay(data.due, data.today);
+  const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
+  const toneColor = { bad: '#C8372D', warn: '#B07400', ok: '#5B6B64' };
   return (
     <>
       {!me?.impersonator && <PushNudge onOpen={() => nav('/account')} />}
-      <PageHead title={`สวัสดี ${me!.user.name}`} sub={`งานที่ต้องตามของทั้งสำนักงาน ณ ${thDate(data.today)}${firm ? ` · ${firmShort(meta, firm)}` : ''}`} />
+      <PageHead title={`${greet()} ${me!.user.name}`} sub={`${thDate(data.today)}${firm ? ` · ${firmShort(meta, firm)}` : ''} · ${shown.length ? `มี ${shown.length} งานที่ต้องดู${scope === 'mine' ? 'ของคุณ' : 'ทั้งสำนักงาน'}` : 'ไม่มีงานค้าง'}`}
+        extra={<Segmented value={scope} onChange={(v) => setScope(v as 'mine' | 'all')} options={[{ value: 'mine', label: `งานของฉัน ${mineCount}` }, { value: 'all', label: `ทั้งสำนักงาน ${data.noticeTotal}` }]} />} />
       {!meta?.auditors.length && manager && (
         <Alert type="info" showIcon style={{ marginBottom: 16 }} message="เริ่มต้นใช้งาน: ตั้งเลขที่เอกสาร ผู้สอบบัญชี และรอบปิดงบ แล้วเพิ่มหรือนำเข้าบริษัทลูกค้า"
-          action={<Space><Button size="small" onClick={() => nav('/settings')}>ตั้งค่างานบัญชี</Button><Button size="small" onClick={() => nav('/clients?import=1')}>นำเข้าลูกค้า</Button></Space>} />
+          action={<Space wrap><Button size="small" onClick={() => nav('/settings')}>ตั้งค่างานบัญชี</Button><Button size="small" onClick={() => nav('/clients?import=1')}>นำเข้าลูกค้า</Button></Space>} />
       )}
       <Row gutter={[16, 16]}>
-        <Col xs={12} md={6}><Card><Statistic title="งานค้างและเกินกำหนด" value={data.counts.overdue} valueStyle={{ color: data.counts.overdue ? '#cf1322' : undefined }} /><Typography.Text type="secondary">ต้องตรวจ {data.counts.review} · ต้องทำ {data.counts.todo}</Typography.Text></Card></Col>
-        <Col xs={12} md={6}><Card hoverable onClick={() => nav('/monthly')}><Statistic title={`งานภาษี ${periodLabel(data.period)} ยังไม่ปิด`} value={m.total - m.done} suffix={`/ ${m.total}`} /><Typography.Text type="secondary">เอกสารค้างรับ {data.missingOpen} รายการ</Typography.Text></Card></Col>
-        <Col xs={12} md={6}><Card hoverable onClick={() => nav('/yearly')}><Statistic title={`งบปี ${data.fy + 543} ยื่นครบแล้ว`} value={data.yearly.done} suffix={`/ ${data.yearly.total}`} /><Typography.Text type="secondary">ประชุมผู้ถือหุ้นภายใน 4 เดือนหลังปิดงวด</Typography.Text></Card></Col>
-        <Col xs={12} md={6}><Card hoverable onClick={() => nav('/monthly')}><Statistic title={`ค่าบริการ ${periodLabel(data.period)} เก็บแล้ว`} value={baht(m.feeGot)} /><Typography.Text type="secondary">จาก {baht(m.feeTotal)} บาท</Typography.Text></Card></Col>
-      </Row>
-      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
-        <Col xs={24} lg={14}>
-          <Card title="แจ้งเตือนงาน" extra={<Typography.Text type="secondary">ทั้งหมด {data.noticeTotal} รายการ · ดูครบที่กระดิ่งด้านบน</Typography.Text>} styles={{ body: { paddingTop: 0 } }}>
-            {data.notices.length ? <List size="small" dataSource={data.notices} renderItem={(n: Notice) => <NoticeItem n={n} onOpen={openNotice} />} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="ไม่มีงานค้าง" />}
+        <Col xs={24} lg={15}>
+          <Card styles={{ body: { padding: 0 } }}>
+            {SECTION.map((sec, si) => {
+              const list = shown.filter((n) => n.kind === sec.kind);
+              if (!list.length && sec.kind === 'review' && !manager && scope === 'mine') return null;
+              return (
+                <div key={sec.kind} style={{ borderTop: si ? '1px solid #E8EDEA' : undefined }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '14px 20px 6px' }}>
+                    <span style={{ width: 8, height: 8, borderRadius: 4, background: sec.color }} />
+                    <Typography.Text strong>{sec.title}</Typography.Text>
+                    <Typography.Text type="secondary">{list.length}</Typography.Text>
+                  </div>
+                  {list.length ? (
+                    <List size="small" dataSource={list.slice(0, 8)} split={false} renderItem={(n) => {
+                      const r = relDay(n.date, data.today);
+                      return (
+                        <List.Item onClick={() => openNotice(n)} style={{ cursor: 'pointer', padding: '8px 20px', alignItems: 'flex-start' }} className="fd-row">
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontWeight: n.read ? 400 : 600, lineHeight: 1.45 }}>{n.title}</div>
+                            <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>{n.detail}{scope === 'all' && n.owner_id ? ` · ${userName(meta, n.owner_id)}` : ''}</Typography.Text>
+                          </div>
+                          {r && <span style={{ flex: 'none', fontSize: 12.5, color: toneColor[r.tone], fontWeight: r.tone === 'ok' ? 400 : 600, marginInlineStart: 12, whiteSpace: 'nowrap' }}>{r.text}</span>}
+                        </List.Item>
+                      );
+                    }} />
+                  ) : <Typography.Paragraph type="secondary" style={{ padding: '0 20px 12px 36px', margin: 0 }}>{sec.empty}</Typography.Paragraph>}
+                  {list.length > 8 && <Button type="link" size="small" style={{ margin: '0 0 8px 28px' }} onClick={() => nav(list[8].href)}>ดูอีก {list.length - 8} งาน</Button>}
+                </div>
+              );
+            })}
+            {!shown.length && <Empty style={{ padding: 32 }} image={Empty.PRESENTED_IMAGE_SIMPLE} description={scope === 'mine' ? 'งานของคุณเรียบร้อยหมดแล้ว' : 'ไม่มีงานค้างทั้งสำนักงาน'} />}
           </Card>
         </Col>
-        <Col xs={24} lg={10}>
-          <Card title="งานค้างตามผู้รับผิดชอบ" styles={{ body: { padding: 0 } }}>
-            <Table size="small" rowKey="id" pagination={false} dataSource={data.people} locale={{ emptyText: 'ยังไม่มีบริษัทลูกค้า' }} columns={[
-              { title: 'ผู้รับผิดชอบ', dataIndex: 'name' },
-              { title: 'ลูกค้า', dataIndex: 'clients', align: 'right' },
-              { title: 'ภาษีรายเดือน', dataIndex: 'monthlyOpen', align: 'right', render: (v: number) => (v ? <Tag color="blue">{v}</Tag> : <Tag color="green">ครบ</Tag>) },
-              { title: 'ปิดงบ', dataIndex: 'yearlyOpen', align: 'right' },
-              { title: 'แจ้งเตือน', dataIndex: 'notices', align: 'right', render: (v: number) => (v ? <Tag color="red">{v}</Tag> : 0) },
-            ]} />
+        <Col xs={24} lg={9}>
+          <Card title={`งวดภาษี ${periodLabel(data.period)}`} style={{ marginBottom: 16 }}>
+            {due && <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 16, paddingBottom: 14, borderBottom: '1px solid #E8EDEA' }}>
+              <Typography.Text type="secondary">กำหนดยื่นออนไลน์ {thDate(data.due)}</Typography.Text>
+              <span style={{ color: toneColor[due.tone], fontWeight: 600 }}>{due.text}</span>
+            </div>}
+            <Space direction="vertical" size={14} style={{ width: '100%' }}>
+              <div onClick={() => nav('/monthly')} style={{ cursor: 'pointer' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><Typography.Text>ปิดงานภาษีแล้ว</Typography.Text><Typography.Text strong>{m.done} / {m.total}</Typography.Text></div>
+                <Progress percent={pct(m.done, m.total)} showInfo={false} strokeColor="#127A5E" />
+              </div>
+              <div onClick={() => nav('/monthly')} style={{ cursor: 'pointer' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><Typography.Text>เก็บค่าบริการแล้ว</Typography.Text><Typography.Text strong>{baht(m.feeGot)} / {baht(m.feeTotal)}</Typography.Text></div>
+                <Progress percent={pct(m.feeGot, m.feeTotal)} showInfo={false} strokeColor="#2E8B57" />
+              </div>
+              <div onClick={() => nav('/yearly')} style={{ cursor: 'pointer' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><Typography.Text>งบปี {data.fy + 543} ยื่นครบ</Typography.Text><Typography.Text strong>{data.yearly.done} / {data.yearly.total}</Typography.Text></div>
+                <Progress percent={pct(data.yearly.done, data.yearly.total)} showInfo={false} strokeColor="#1D63B8" />
+              </div>
+              <Row gutter={12}>
+                <Col span={12}><Statistic title="ยอดภาษีรวมงวดนี้" value={baht(m.taxTotal)} valueStyle={{ fontSize: 18 }} /></Col>
+                <Col span={12}><Statistic title="เอกสารค้างรับ" value={data.missingOpen} suffix="รายการ" valueStyle={{ fontSize: 18 }} /></Col>
+              </Row>
+            </Space>
           </Card>
-          <Card size="small" style={{ marginTop: 16 }}>
-            <Descriptions size="small" column={1}>
-              <Descriptions.Item label={`ยอดภาษีรวม ${periodLabel(data.period)}`}>{baht(m.taxTotal)} บาท</Descriptions.Item>
-              <Descriptions.Item label="กำหนดยื่นออนไลน์">{thDate(data.due)}</Descriptions.Item>
-              <Descriptions.Item label="บริษัทลูกค้าของฉัน">{data.myClients} จาก {data.clients} ราย</Descriptions.Item>
-            </Descriptions>
-          </Card>
+          {data.people.length > 0 && (
+            <Card title="งานค้างของทีม" size={screens.md ? undefined : 'small'} styles={{ body: { padding: 0 } }} extra={manager && <Button type="link" size="small" onClick={() => nav('/owner')}>Dashboard เจ้าของ</Button>}>
+              <Table size="small" rowKey="id" pagination={false} dataSource={data.people} columns={[
+                { title: 'ชื่อ', dataIndex: 'name', render: (v: string, p: any) => <span>{v}{p.id === me?.user.id && <Typography.Text type="secondary"> (คุณ)</Typography.Text>}</span> },
+                { title: 'ลูกค้า', dataIndex: 'clients', align: 'right', width: 60 },
+                { title: 'ภาษีค้าง', dataIndex: 'monthlyOpen', align: 'right', width: 72, render: (v: number) => (v ? v : <Typography.Text type="success">ครบ</Typography.Text>) },
+                { title: 'งบค้าง', dataIndex: 'yearlyOpen', align: 'right', width: 64 },
+                { title: 'แจ้งเตือน', dataIndex: 'notices', align: 'right', width: 72, render: (v: number) => (v ? <Typography.Text type="danger" strong>{v}</Typography.Text> : 0) },
+              ]} />
+            </Card>
+          )}
         </Col>
       </Row>
     </>
@@ -297,6 +360,7 @@ export function Clients() {
   const canWrite = useCanWrite();
   const nav = useNavigate();
   const importing = sp.get('import') === '1';
+  const screens = Grid.useBreakpoint();
   const list = (data?.clients ?? []).filter((c) => (!q || `${clientName(c)} ${c.tax_id ?? ''} ${c.contact_name ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!owner || c.owner_id === owner));
   const active = data?.clients.filter((c) => c.active).length ?? 0;
   return (
@@ -304,13 +368,28 @@ export function Clients() {
       <PageHead
         title="บริษัทลูกค้า" sub={data ? `${list.length} ราย คลิกแถวเพื่อเปิด Profile · ใช้งาน ${active} / ${data.limit} ราย` : undefined}
         extra={<>
-          <Input.Search placeholder="ค้นหาชื่อหรือเลขนิติบุคคล" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: 230 }} />
+          <Input.Search placeholder="ค้นหาชื่อหรือเลขนิติบุคคล" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: screens.md ? 230 : '100%' }} />
           <Select placeholder="ผู้รับผิดชอบ" allowClear style={{ width: 150 }} value={owner} onChange={setOwner} options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} />
           <Checkbox checked={showAll} onChange={(e) => setShowAll(e.target.checked)}>รวมที่เลิกจ้าง</Checkbox>
           <Button icon={<ImportOutlined />} onClick={() => setSp({ import: '1' })} disabled={!canWrite}>นำเข้าจาก Excel</Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)} disabled={!canWrite}>เพิ่มบริษัท</Button>
         </>}
       />
+      {!screens.md ? (
+        <Card styles={{ body: { padding: 0 } }} loading={loading && !data}>
+          <List dataSource={list} locale={{ emptyText: <Empty description="ยังไม่มีบริษัทลูกค้า" /> }} pagination={list.length > 30 ? { pageSize: 30, size: 'small', align: 'center' } : false} renderItem={(c) => (
+            <List.Item onClick={() => nav(`/clients/${c.id}`)} className="fd-row" style={{ cursor: 'pointer', padding: '12px 16px', display: 'block', opacity: c.active ? 1 : 0.55 }}>
+              <Typography.Text strong>{clientName(c)}</Typography.Text>
+              <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{userName(meta, c.owner_id)}{c.tax_id ? ` · ${c.tax_id}` : ''}{c.active ? '' : ' · เลิกจ้างแล้ว'}</Typography.Text></div>
+              <Space size={4} wrap style={{ marginTop: 6 }}>
+                <MonthlyStatusTag s={c.monthly_status ?? 'รอเอกสาร'} />
+                {!!c.missing && <Tag color="orange" style={{ marginInlineEnd: 0 }}>เอกสารค้าง {c.missing}</Tag>}
+                {!c.group && c.prefix !== 'บุคคล' && <Tag color="gold" style={{ marginInlineEnd: 0 }}>ยังไม่เลือกรอบปิดงบ</Tag>}
+              </Space>
+            </List.Item>
+          )} />
+        </Card>
+      ) : (
       <Card styles={{ body: { padding: 0 } }}>
         <Table
           rowKey="id" loading={loading} dataSource={list} size="middle" scroll={{ x: 1000 }} pagination={{ pageSize: 50, hideOnSinglePage: true }}
@@ -323,7 +402,7 @@ export function Clients() {
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>{c.tax_id ?? 'ไม่มีเลขผู้เสียภาษี'}{c.active ? '' : ' · เลิกจ้างแล้ว'}</Typography.Text>
               </Space>
             ) },
-            { title: 'บ.บัญชี', key: 'firm', render: (_: unknown, c: ClientRow) => <Tag>{firmShort(meta, c.firm_id)}</Tag> },
+            ...((meta?.firms.length ?? 0) > 1 ? [{ title: 'บ.บัญชี', key: 'firm', render: (_: unknown, c: ClientRow) => <Tag>{firmShort(meta, c.firm_id)}</Tag> }] : []),
             { title: 'ผู้รับผิดชอบ', key: 'owner', render: (_: unknown, c: ClientRow) => userName(meta, c.owner_id) },
             { title: 'ผู้สอบ', key: 'aud', render: (_: unknown, c: ClientRow) => meta?.auditors.find((a) => a.id === c.auditor_id)?.name ?? '–' },
             { title: 'รอบปิดงบ', key: 'grp', render: (_: unknown, c: ClientRow) => (c.group ? c.group.name : c.prefix === 'บุคคล' ? '–' : <Tag color="gold">ยังไม่เลือก</Tag>) },
@@ -333,6 +412,7 @@ export function Clients() {
           ]}
         />
       </Card>
+      )}
       <Modal open={adding} title="เพิ่มบริษัทลูกค้า" footer={null} onCancel={() => setAdding(false)} width={900} destroyOnClose>
         <ClientForm onCancel={() => setAdding(false)} onDone={(id) => { setAdding(false); reload(); nav(`/clients/${id}`); }} />
       </Modal>
