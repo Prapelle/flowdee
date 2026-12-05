@@ -140,4 +140,4 @@ export const logbook = {
   remove: (db: DB, tenantId: string, id: string) => run(db, 'DELETE FROM logbook WHERE id = ? AND tenant_id = ?', id, tenantId),
 };
 
-export const PHASE3_TABLES = ['logbook', 'hr_plans', 'hr_basic', 'hr_profiles', 'qa_docs', 'eng_words', 'posts'];
+export const PHASE3_TABLES = ['sales_docs', 'logbook', 'hr_plans', 'hr_basic', 'hr_profiles', 'qa_docs', 'eng_words', 'posts'];

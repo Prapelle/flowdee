@@ -5,7 +5,7 @@ import {
   Alert, App, Button, Card, Col, Descriptions, Empty, Form, Input, Modal, Popconfirm, Progress, Radio, Row, Select, Space, Switch, Table, Tag, Typography, Upload,
 } from 'antd';
 import {
-  AppstoreOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ContainerOutlined, ShopOutlined, ToolOutlined, FileDoneOutlined, UserOutlined, CarryOutOutlined, FundOutlined, QuestionCircleOutlined, ReadOutlined, NotificationOutlined, TranslationOutlined, SafetyCertificateOutlined, SolutionOutlined, ScheduleOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
+  AppstoreOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ContainerOutlined, ShopOutlined, ToolOutlined, FileDoneOutlined, UserOutlined, AccountBookOutlined, CarryOutOutlined, FundOutlined, QuestionCircleOutlined, ReadOutlined, NotificationOutlined, TranslationOutlined, SafetyCertificateOutlined, SolutionOutlined, ScheduleOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import { api, downloadFile } from './api';
 import { useAuth } from './auth';
@@ -26,6 +26,7 @@ const HR = lazy(() => import('./hr').then((m) => ({ default: m.HR })));
 const Logbook = lazy(() => import('./hr').then((m) => ({ default: m.Logbook })));
 const CalendarPage = lazy(() => import('./phase4').then((m) => ({ default: m.CalendarPage })));
 const Manual = lazy(() => import('./phase4').then((m) => ({ default: m.Manual })));
+const Billing = lazy(() => import('./sales').then((m) => ({ default: m.Billing })));
 const OwnerDashboard = lazy(() => import('./phase4').then((m) => ({ default: m.OwnerDashboard })));
 import { GlobalSearch } from './search';
 
@@ -60,7 +61,7 @@ export function TenantApp() {
   const [unreadNews, setUnreadNews] = useState(0);
   const [sop, setSop] = useState<SopDoc[]>([]);
   useEffect(() => { // โหลดไฟล์ของหน้าอื่นไว้ล่วงหน้าตอนว่าง → เปลี่ยนหน้าแล้วขึ้นทันที
-    const t = setTimeout(() => { import('./work2'); import('./phase4'); if (mod('M9')) import('./km'); if (mod('M10')) import('./hr'); }, 1500);
+    const t = setTimeout(() => { import('./work2'); import('./phase4'); if (mod('M7')) import('./sales'); if (mod('M9')) import('./km'); if (mod('M10')) import('./hr'); }, 1500);
     return () => clearTimeout(t);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -86,6 +87,7 @@ export function TenantApp() {
     { key: '/intake', label: 'รับ-ส่งเอกสาร', icon: <ContainerOutlined />, hidden: !mod('M3'), group: 'งานลูกค้า' },
     { key: '/monthly', label: 'งานประจำเดือน', short: 'งานเดือน', icon: <CalendarOutlined />, hidden: !mod('M4'), group: 'งานลูกค้า' },
     { key: '/yearly', label: 'ปิดงบประจำปี', icon: <FileDoneOutlined />, hidden: !mod('M5'), group: 'งานลูกค้า' },
+    { key: '/billing', label: 'เอกสารขาย/ค่าใช้จ่าย', icon: <AccountBookOutlined />, hidden: !mod('M7'), group: 'งานลูกค้า' },
     { key: '/km/news', label: 'ประกาศ', icon: <NotificationOutlined />, hidden: !mod('M9'), badge: unreadNews || undefined, group: 'ทีมและความรู้' },
     { key: '/km/meet', label: 'รายงานการประชุม', icon: <TeamOutlined />, hidden: !mod('M9'), group: 'ทีมและความรู้' },
     { key: 'km', label: 'คลังความรู้', icon: <ReadOutlined />, hidden: !mod('M9'), group: 'ทีมและความรู้', children: [
@@ -127,6 +129,7 @@ export function TenantApp() {
         {mod('M10') && <Route path="/km/log" element={<Logbook />} />}
         {(mod('M4') || mod('M5')) && <Route path="/calendar" element={<CalendarPage />} />}
         {mod('M4') && <Route path="/owner" element={<OwnerDashboard />} />}
+        {mod('M7') && <Route path="/billing" element={<Billing />} />}
         <Route path="/manual" element={<Manual />} />
         <Route path="/files" element={<Files />} />
         <Route path="/users" element={<Users />} />

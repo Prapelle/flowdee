@@ -9,6 +9,7 @@ import { appRoutes } from './routes/app';
 import { workRoutes } from './routes/work';
 import { pushRoutes } from './routes/push';
 import { kmRoutes } from './routes/km';
+import { salesRoutes } from './routes/sales';
 import { runMorningDigest } from './lib/notify';
 import { runDaily } from './cron';
 
@@ -30,6 +31,10 @@ app.route('/api/push', pushRoutes);
 
 app.use('/api/work/*', requireSession);
 app.route('/api/work', workRoutes as unknown as Hono<AppEnv>);
+
+app.use('/api/sales/*', requireSession);
+app.use('/api/sales', requireSession);
+app.route('/api/sales', salesRoutes as unknown as Hono<AppEnv>);
 
 app.use('/api/km/*', requireSession);
 app.route('/api/km', kmRoutes as unknown as Hono<AppEnv>);

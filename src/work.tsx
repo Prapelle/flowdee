@@ -14,6 +14,7 @@ import { activeUsers, firmShort, reloadMeta, useCanWrite, useFirm, useFirmPath, 
 import { copyText, errMsg, fbytes, fdate, fdatetime, FormModal, ThDate } from './ui';
 import { downloadCsv, readTable } from './xlsx';
 import { PushNudge } from './push';
+import { ClientFinance } from './sales';
 import {
   baht, CLIENT_PREFIXES, clientName, FILE_CATS, FORMS, missingMessage, mTone, periodLabel, RESETS, thDate,
 } from '../shared/accounting';
@@ -554,7 +555,7 @@ export function ClientProfile() {
   const canWrite = useCanWrite();
   const manager = useManager();
   const nav = useNavigate();
-  const m3 = useModule('M3'), m4 = useModule('M4'), m5 = useModule('M5');
+  const m3 = useModule('M3'), m4 = useModule('M4'), m5 = useModule('M5'), m7 = useModule('M7');
   if (!data) return <Card loading={loading} />;
   const c: ClientRow = data.client;
   const y = data.yearly;
@@ -681,6 +682,7 @@ export function ClientProfile() {
           ] : []),
           ...(m4 ? [{ key: 'monthly', label: 'งานรายเดือน', children: monthlyTab }] : []),
           ...(m5 ? [{ key: 'yearly', label: `ปิดงบปี ${data.fy + 543}`, children: yearlyTab }] : []),
+          ...(m7 ? [{ key: 'finance', label: 'การเงิน', children: <ClientFinance clientId={c.id} /> }] : []),
         ]} />
       </Card>
       <Modal open={editing} title="แก้ไขข้อมูลบริษัท" footer={null} onCancel={() => setEditing(false)} width={900} destroyOnClose>

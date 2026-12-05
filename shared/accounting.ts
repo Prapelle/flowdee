@@ -8,6 +8,11 @@ export const DOC_TYPES = [
   { id: 'DR', name: 'ใบรับ-ส่งเอกสาร', defPrefix: 'DR' },
   { id: 'AN', name: 'ประกาศ', defPrefix: 'AN' },
   { id: 'MT', name: 'รายงานการประชุม', defPrefix: 'MT' },
+  { id: 'QT', name: 'ใบเสนอราคา', defPrefix: 'QT' },
+  { id: 'BL', name: 'ใบวางบิล', defPrefix: 'BL' },
+  { id: 'IV', name: 'ใบแจ้งหนี้', defPrefix: 'IV' },
+  { id: 'RC', name: 'ใบเสร็จรับเงิน', defPrefix: 'RC' },
+  { id: 'PV', name: 'ใบสำคัญจ่าย', defPrefix: 'PV' },
 ] as const;
 export const RESETS = [
   { id: 'month', name: 'ทุกเดือน' },

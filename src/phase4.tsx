@@ -12,13 +12,14 @@ import { baht, clientName, periodLabel, thDate } from '../shared/accounting';
 import { monLabel } from '../shared/km';
 
 /* ====================== ปฏิทินกำหนดยื่น ====================== */
-interface CalEvent { date: string; kind: 'monthly' | 'form' | 'plan' | 'follow' | 'missing'; title: string; detail: string; client_id: string | null; owner_id: string | null; done: boolean; late: boolean; href: string }
+interface CalEvent { date: string; kind: 'monthly' | 'form' | 'plan' | 'follow' | 'missing' | 'billing'; title: string; detail: string; client_id: string | null; owner_id: string | null; done: boolean; late: boolean; href: string }
 const KIND: Record<CalEvent['kind'], { label: string; color: string }> = {
   monthly: { label: 'ภาษีรายเดือน', color: '#1677ff' },
   form: { label: 'กำหนดยื่นงบ/แบบ', color: '#722ed1' },
   plan: { label: 'นัดยื่น', color: '#13a8a8' },
   follow: { label: 'ติดตามลูกค้า', color: '#d48806' },
   missing: { label: 'ตามเอกสาร', color: '#cf1322' },
+  billing: { label: 'ครบกำหนดชำระ', color: '#389e0d' },
 };
 interface DayGroup { date: string; key: string; kind: CalEvent['kind']; title: string; items: CalEvent[] }
 /** รวมเหตุการณ์ชื่อเดียวกันในวันเดียวกัน (เช่น ภาษีรายเดือนของลูกค้าทุกราย) */
@@ -254,6 +255,14 @@ export function Manual() {
       'แท็บกำหนดยื่นและผลค่าปรับ: เลือกรอบปิดงบให้ลูกค้า ระบบคำนวณวันครบกำหนดของแต่ละแบบ (ประชุม บอจ.5 สบช.3 ภ.ง.ด.50 ฯลฯ)',
       'แท็บความคืบหน้า: อัปเดตแต่ละขั้นของการปิดงบ',
       'แท็บ Incentive: สรุปเงินรางวัลตามเดือนที่ยื่นครบ',
+    ] },
+    { key: 'billing', title: 'เอกสารขาย/ค่าใช้จ่าย', show: mods.M7, steps: [
+      'ใบเสนอราคา: สร้างแล้วกด "ลูกค้าอนุมัติ" จากนั้นกด "สร้างใบแจ้งหนี้" ระบบคัดลอกรายการไปให้',
+      'ใบแจ้งหนี้ค่าทำบัญชีรายเดือน: กดออกทีละรายในหน้ารายละเอียดงานประจำเดือน หรือกด "ออกใบแจ้งหนี้รายเดือน" ที่แท็บใบแจ้งหนี้เพื่อออกเป็นชุด (ค่าภาษีที่ สนง.ชำระแทน + ค่าบริการ หัก ณ ที่จ่าย 3%)',
+      'ลูกค้าโอนแล้ว เปิดใบแจ้งหนี้ กด "รับชำระและออกใบเสร็จ" (รวมหลายใบเป็นใบเสร็จใบเดียวได้) ระบบติ๊กค่าบริการชำระแล้วในงานประจำเดือนให้',
+      'ใบวางบิล: เปิดใบแจ้งหนี้แล้วกด "สร้างใบวางบิล"',
+      'ค่าใช้จ่ายของสำนักงาน: สร้างใบสำคัญจ่าย แนบบิล แล้วรอผู้ดูแลอนุมัติ จากนั้นกด "บันทึกจ่ายแล้ว"',
+      'ทุกเอกสารดาวน์โหลด PDF ได้ ยอดเงินมีตัวอักษรภาษาไทยกำกับ ออกผิดให้ผู้ดูแลกด "ยกเลิกเอกสาร" (เลขที่ยังเก็บไว้)',
     ] },
     { key: 'calendar', title: 'ปฏิทินกำหนดยื่น', show: mods.M4 || mods.M5, steps: [
       'รวมกำหนดยื่นภาษีรายเดือน งบและแบบประจำปี วันนัดยื่น การติดตามลูกค้า และเอกสารที่ต้องตาม ไว้ในปฏิทินเดียว',

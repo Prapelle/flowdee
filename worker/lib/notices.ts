@@ -1,6 +1,7 @@
 // สร้างรายการแจ้งเตือนของสำนักงาน (ใช้ทั้งกระดิ่งในเว็บ ภาพรวม และแจ้งเตือนบนมือถือทุกเช้า)
 import type { TenantCtx } from './tenant';
 import { clients, comments, groups, missing, monthly, yearly } from './repo-work';
+import { sales } from './repo-sales';
 import { addDays, todayTH } from '../../shared/catalog';
 import { clientName, FORMS, formInfo, fyEndDate, M_DONE, periodLabel, thDate, type FormKey } from '../../shared/accounting';
 
@@ -13,7 +14,7 @@ export const monthlyDue = (period: string) => { const d = new Date(period + '-15
 
 // kind: ต้องทำ (todo) / ต้องตรวจ (review) / งานค้าง (overdue) ตาม mockup
 export type Kind = 'todo' | 'review' | 'overdue';
-export interface Notice { key: string; kind: Kind; type: 'follow' | 'missing' | 'monthly' | 'form' | 'group' | 'plan'; title: string; detail: string; date: string | null; client_id: string | null; owner_id: string | null; href: string }
+export interface Notice { key: string; kind: Kind; type: 'follow' | 'missing' | 'monthly' | 'form' | 'group' | 'plan' | 'billing'; title: string; detail: string; date: string | null; client_id: string | null; owner_id: string | null; href: string }
 
 export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | null): Promise<Notice[]> {
   const tId = t.tenant.id;
@@ -21,7 +22,7 @@ export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | 
   const period = defaultPeriod(today), cur = defaultFy(today);
   // ดึงข้อมูลทุกส่วนพร้อมกัน (ลดเวลารอฐานข้อมูล)
   const none = Promise.resolve(null);
-  const [cls, follows, missAll, monRows, yCur, gCur, yPrev, gPrev] = await Promise.all([
+  const [cls, follows, missAll, monRows, yCur, gCur, yPrev, gPrev, openIv, pendPv] = await Promise.all([
     clients.list(db, tId, false, firm),
     t.modules.M2 ? comments.openFollows(db, tId, addDays(today, 3)) : none,
     t.modules.M3 ? missing.list(db, tId) : none,
@@ -30,6 +31,8 @@ export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | 
     t.modules.M5 ? groups.list(db, tId, cur) : none,
     t.modules.M5 ? yearly.forYear(db, tId, cur - 1) : none,
     t.modules.M5 ? groups.list(db, tId, cur - 1) : none,
+    t.modules.M7 ? sales.openIv(db, tId) : none,
+    t.modules.M7 ? sales.pendingPv(db, tId) : none,
   ]);
   const cById = new Map(cls.map((x) => [x.id, x]));
   const out: Notice[] = [];
@@ -81,6 +84,16 @@ export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | 
             out.push({ key: `yd:${cl.id}:${fy}:${f.key}`, kind: x.due < today ? 'overdue' : 'todo', type: 'form', title: `ยังไม่กำหนดวันยื่น ${f.name}`, detail: `${clientName(cl)} · กำหนด ${thDate(x.due)}`, date: x.due, client_id: cl.id, owner_id: owner, href: '/yearly' });
         }
       }
+    }
+  }
+  if (t.modules.M7) {
+    for (const v of openIv ?? []) {
+      if (!v.due_date || !v.client_id || !cById.has(v.client_id) || days(v.due_date) > 3) continue;
+      out.push({ key: `iv:${v.id}:${v.due_date}`, kind: v.due_date < today ? 'overdue' : 'todo', type: 'billing', title: `ใบแจ้งหนี้ ${v.doc_no} ${v.due_date < today ? 'เกินกำหนดชำระ' : 'ใกล้ครบกำหนดชำระ'}`, detail: `${nm(v.client_id)} · ${(v.net / 100).toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท`, date: v.due_date, client_id: v.client_id, owner_id: cById.get(v.client_id)!.owner_id, href: `/billing?doc=${v.id}` });
+    }
+    for (const p of t.role === 'owner' || t.role === 'admin' ? pendPv ?? [] : []) {
+      if (firm && p.firm_id !== firm) continue;
+      out.push({ key: `pv:${p.id}`, kind: 'review', type: 'billing', title: `อนุมัติค่าใช้จ่าย ${p.doc_no}`, detail: `${p.vendor ?? ''} · ${(p.net / 100).toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท`, date: p.doc_date, client_id: p.client_id, owner_id: null, href: `/billing?doc=${p.id}` });
     }
   }
   const st = t.status;

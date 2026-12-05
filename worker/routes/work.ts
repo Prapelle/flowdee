@@ -634,7 +634,7 @@ workRoutes.get('/dashboard', requireModule('M6'), async (c) => {
 });
 
 /* =============== เฟส 4: ปฏิทินกำหนดยื่น =============== */
-interface CalEvent { date: string; kind: 'monthly' | 'form' | 'plan' | 'follow' | 'missing'; title: string; detail: string; client_id: string | null; owner_id: string | null; done: boolean; late: boolean; href: string }
+interface CalEvent { date: string; kind: 'monthly' | 'form' | 'plan' | 'follow' | 'missing' | 'billing'; title: string; detail: string; client_id: string | null; owner_id: string | null; done: boolean; late: boolean; href: string }
 workRoutes.get('/calendar', async (c) => {
   const db = c.env.DB, t = tid(c), tc = c.get('t'), today = todayTH();
   const month = c.req.query('month') || today.slice(0, 7);
@@ -646,16 +646,22 @@ workRoutes.get('/calendar', async (c) => {
   const period = pd.toISOString().slice(0, 7);
   const none = Promise.resolve(null);
   // ดึงทุกส่วนพร้อมกัน
-  const [cls, monRows, yA, gA, yB, gB, follows, missAll] = await Promise.all([
+  const [cls, monRows, yA, gA, yB, gB, follows, missAll, ivs] = await Promise.all([
     clients.list(db, t, false, firmQ(c)),
     tc.modules.M4 ? monthly.forPeriod(db, t, period) : none,
     tc.modules.M5 ? yearly.forYear(db, t, y) : none, tc.modules.M5 ? groups.list(db, t, y) : none,
     tc.modules.M5 ? yearly.forYear(db, t, y - 1) : none, tc.modules.M5 ? groups.list(db, t, y - 1) : none,
     tc.modules.M2 ? comments.openFollows(db, t, to) : none,
     tc.modules.M3 ? missing.list(db, t) : none,
+    tc.modules.M7 ? db.prepare("SELECT id, doc_no, client_id, due_date, net, paid FROM sales_docs WHERE tenant_id = ? AND type = 'IV' AND voided = 0 AND due_date BETWEEN ? AND ?").bind(t, from, to).all<{ id: string; doc_no: string; client_id: string | null; due_date: string; net: number; paid: number }>().then((r) => r.results) : none,
   ]);
   const cById = new Map(cls.map((x) => [x.id, x]));
   const ev: CalEvent[] = [];
+  for (const v of ivs ?? []) {
+    const cl = v.client_id ? cById.get(v.client_id) : null;
+    if (!cl) continue;
+    ev.push({ date: v.due_date, kind: 'billing', title: 'ครบกำหนดชำระใบแจ้งหนี้', detail: `${clientName(cl)} · ${v.doc_no} · ${(v.net / 100).toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท`, client_id: cl.id, owner_id: cl.owner_id, done: !!v.paid, late: !v.paid && v.due_date < today, href: `/billing?doc=${v.id}` });
+  }
   if (tc.modules.M4) {
     // งวดที่ครบกำหนดในเดือนนี้ = เดือนก่อนหน้า
     const due = monthlyDue(period);
