@@ -7,7 +7,7 @@ import { clientIp, fail, intOrNull, isEmail, isYmd, optStr, str } from '../lib/u
 import { pubFile } from './app';
 import { addDays, todayTH } from '../../shared/catalog';
 import {
-  CLIENT_PREFIXES, clientName, DOC_TYPES, FORMS, formInfo, fyEndDate, M_DOCS, M_DONE, M_STATUS, monthlyCalc, RESETS, stepProgress, TAX_FIELDS, Y_GROUPS, Y_STATUS, type FormKey,
+  CLIENT_PREFIXES, clientName, DOC_TYPES, FORMS, formInfo, fyEndDate, M_DOCS, M_DONE, M_STATUS, monthlyCalc, RESETS, stepProgress, TAX_FIELDS, thDate, periodLabel, Y_GROUPS, Y_STATUS, type FormKey,
 } from '../../shared/accounting';
 
 export const workRoutes = new Hono<TEnv>();
@@ -420,16 +420,18 @@ async function buildNotices(c: Context<TEnv>): Promise<Notice[]> {
     const open = cls.filter((x) => !M_DONE.includes(rows.get(x.id)?.status ?? 'รอเอกสาร'));
     const mineOpen = open.filter((x) => x.owner_id === uid).length;
     if (open.length && today >= `${today.slice(0, 7)}-01`)
-      out.push({ key: `monthly:${period}:${today <= due ? 'pre' : 'late'}`, kind: 'monthly', level: today > due ? 'danger' : today >= addDays(due, -5) ? 'warn' : 'info', title: `ภาษีงวด ${period} ยังไม่เสร็จ ${open.length} ราย`, detail: mineOpen ? `ของคุณ ${mineOpen} ราย · กำหนดยื่นออนไลน์ ${due}` : `กำหนดยื่นออนไลน์ ${due}`, date: due, client_id: null, mine: mineOpen > 0 });
+      out.push({ key: `monthly:${period}:${today <= due ? 'pre' : 'late'}`, kind: 'monthly', level: today > due ? 'danger' : today >= addDays(due, -5) ? 'warn' : 'info', title: `ภาษีงวด ${periodLabel(period)} ยังไม่เสร็จ ${open.length} ราย`, detail: mineOpen ? `ของคุณ ${mineOpen} ราย · กำหนดยื่นออนไลน์ ${thDate(due)}` : `กำหนดยื่นออนไลน์ ${thDate(due)}`, date: due, client_id: null, mine: mineOpen > 0 });
   }
   if (t.modules.M5) {
     const fys = [defaultFy(today), defaultFy(today) - 1];
     for (const fy of fys) {
+      const prevYear = fy !== fys[0];
       const [rows, gs] = await Promise.all([yearly.forYear(db, tId, fy), groups.list(db, tId, fy)]);
       const gById = new Map(gs.map((g) => [g.id, g]));
       const byId = new Map(rows.map((r) => [r.client_id, r]));
       for (const cl of cls) {
         const y = byId.get(cl.id);
+        if (prevYear && !y) continue; // ปีก่อนที่ไม่ได้ติดตามในระบบ ไม่ต้องเตือน
         const g = y?.group_id ? gById.get(y.group_id) ?? null : null;
         const end = fyEndDate(fy, cl.fy_end);
         if (end >= today) continue;
@@ -438,14 +440,14 @@ async function buildNotices(c: Context<TEnv>): Promise<Notice[]> {
           if (!info.due || info.state === 'na' || info.state === 'filed' || info.state === 'late') continue;
           if (info.due > soon) continue;
           if (info.state === 'planned' && info.date! <= info.due) continue; // นัดไว้ทันกำหนดแล้ว
-          out.push({ key: `form:${cl.id}:${fy}:${f.key}`, kind: 'form', level: info.due < today ? 'danger' : 'warn', title: `${f.name} ${clientName(cl)}`, detail: info.date ? `นัดไว้ ${info.date} เลยกำหนด ${info.due}` : `กำหนดยื่น ${info.due} ยังไม่ได้ตั้งวัน`, date: info.due, client_id: cl.id, mine: (y?.closer_id ?? cl.owner_id) === uid });
+          out.push({ key: `form:${cl.id}:${fy}:${f.key}`, kind: 'form', level: info.due < today ? 'danger' : 'warn', title: `${f.name} ${clientName(cl)}`, detail: info.date ? `นัดไว้ ${thDate(info.date)} เลยกำหนด ${thDate(info.due)}` : `กำหนดยื่น ${thDate(info.due)} ยังไม่ได้ตั้งวัน`, date: info.due, client_id: cl.id, mine: (y?.closer_id ?? cl.owner_id) === uid });
         }
       }
     }
   }
   const st = t.status;
   if ((t.role === 'owner' || t.role === 'admin') && (st.expiring || st.status === 'grace' || st.status === 'suspended'))
-    out.push({ key: `plan:${t.tenant.expires_at}:${st.status}`, kind: 'plan', level: st.status === 'trial' || st.status === 'active' ? 'warn' : 'danger', title: 'Subscription ใกล้หมดอายุ', detail: `หมดอายุ ${t.tenant.expires_at}`, date: t.tenant.expires_at, client_id: null, mine: true });
+    out.push({ key: `plan:${t.tenant.expires_at}:${st.status}`, kind: 'plan', level: st.status === 'trial' || st.status === 'active' ? 'warn' : 'danger', title: 'Subscription ใกล้หมดอายุ', detail: `หมดอายุ ${thDate(t.tenant.expires_at)}`, date: t.tenant.expires_at, client_id: null, mine: true });
   const rank = { danger: 0, warn: 1, info: 2 };
   return out.sort((a, b) => rank[a.level] - rank[b.level] || (a.date ?? '').localeCompare(b.date ?? ''));
 }

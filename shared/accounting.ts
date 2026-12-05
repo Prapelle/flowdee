@@ -170,3 +170,26 @@ export function formInfo(prefix: string, k: FormKey, end: string, group: Partial
 }
 
 export const INCENTIVE: Record<number, number> = { 1: 600, 2: 500, 3: 400, 4: 200, 5: 100 }; // เดือนที่ยื่นครบ → บาท/ราย
+
+/* ---------- ข้อความแจ้งยอดลูกค้า (คัดลอกไปวางใน LINE) ---------- */
+const TH_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+export const periodLabel = (p: string) => `${TH_MONTHS[Number(p.slice(5, 7)) - 1]} ${Number(p.slice(0, 4)) + 543}`;
+export const baht = (satang: number) => (satang / 100).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function monthlyMessage(c: { prefix: string; name: string; fee: number; wht3: number; pay_by: string }, m: TaxAmounts & { pay_by: string | null }, period: string) {
+  const k = monthlyCalc(m, c);
+  const L: string[] = [];
+  const l = (t: string, v: number) => { if (v) L.push(`${t}  ${baht(v)} บาท`); };
+  L.push(`ขออนุญาตแจ้งค่าภาษี และค่าทำบัญชี เดือน ${periodLabel(period)} ค่ะ`, clientName(c), '');
+  l('ภาษีหัก ณ ที่จ่าย (ภ.ง.ด.1/3/53)', m.pnd1 + m.pnd3 + m.pnd53);
+  l('ภ.ง.ด.54', m.pnd54);
+  L.push(`ภาษีมูลค่าเพิ่ม ภ.พ.30  ${k.vat ? baht(k.vat) + ' บาท' : 'ไม่มีภาษีชำระ'}`);
+  l('ภ.พ.36', m.pp36); l('ภ.ธ.40', m.pt40); l('ประกันสังคม', m.sso); l('กยศ.', m.sly); l('กองทุนสงเคราะห์ลูกจ้าง', m.efund);
+  L.push(`รวมค่าภาษีและเงินนำส่ง  ${baht(k.tax)} บาท (${k.payBy === 'office' ? 'สนง.ชำระให้' : 'ลูกค้าชำระเอง'})`, '');
+  L.push(`ค่าบริการทำบัญชี  ${baht(c.fee)} บาท`);
+  if (k.cut) L.push(`หัก ณ ที่จ่าย 3%  -${baht(k.cut)} บาท`);
+  L.push('', `รวมที่ต้องโอนให้สำนักงานบัญชี  ${baht(k.transfer)} บาท`);
+  return L.join('\n');
+}
+const TH_MON_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+export const thDate = (ymd: string | null | undefined) => (ymd ? `${Number(ymd.slice(8, 10))} ${TH_MON_SHORT[Number(ymd.slice(5, 7)) - 1]} ${Number(ymd.slice(0, 4)) + 543}` : '–');

@@ -5,7 +5,7 @@ import {
   Alert, App, Button, Card, Col, Descriptions, Empty, Form, Input, Modal, Popconfirm, Progress, Radio, Row, Select, Space, Switch, Table, Tag, Typography, Upload,
 } from 'antd';
 import {
-  AppstoreOutlined, AuditOutlined, BankOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
+  AppstoreOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ContainerOutlined, ShopOutlined, ToolOutlined, FileDoneOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import { api, downloadFile } from './api';
 import { useAuth } from './auth';
@@ -13,6 +13,8 @@ import { PageHead, Shell, type NavItem } from './shell';
 import { ChangePasswordForm } from './pages/public';
 import { errMsg, fbytes, fdate, fdatetime, fmoney, roleLabel, showTempPassword, StatusTag } from './ui';
 import { MODULES, STATUS_LABEL } from '../shared/catalog';
+import { Bell, ClientProfile, Clients, Dashboard, Settings } from './work';
+import { Intake, Monthly, Yearly } from './work2';
 
 function SubscriptionBanner() {
   const { me } = useAuth();
@@ -31,8 +33,14 @@ function SubscriptionBanner() {
 export function TenantApp() {
   const { me } = useAuth();
   const manager = me?.tenant?.role === 'owner' || me?.tenant?.role === 'admin';
+  const mod = (m: string) => !!(me?.tenant?.modules as Record<string, boolean> | undefined)?.[m];
   const items: NavItem[] = [
-    { key: '/', label: 'หน้าแรก', icon: <AppstoreOutlined /> },
+    { key: '/', label: 'ภาพรวม', icon: <AppstoreOutlined /> },
+    { key: '/clients', label: 'บริษัทลูกค้า', icon: <ShopOutlined />, hidden: !mod('M2') },
+    { key: '/intake', label: 'รับ-ส่งเอกสาร', icon: <ContainerOutlined />, hidden: !mod('M3') },
+    { key: '/monthly', label: 'งานประจำเดือน', icon: <CalendarOutlined />, hidden: !mod('M4') },
+    { key: '/yearly', label: 'ปิดงบประจำปี', icon: <FileDoneOutlined />, hidden: !mod('M5') },
+    { key: '/settings', label: 'ตั้งค่างานบัญชี', icon: <ToolOutlined />, hidden: !mod('M1') },
     { key: '/files', label: 'ไฟล์เอกสาร', icon: <FileOutlined /> },
     { key: '/users', label: 'ผู้ใช้', icon: <TeamOutlined /> },
     { key: '/firms', label: 'บ.บัญชี', icon: <BankOutlined /> },
@@ -41,9 +49,15 @@ export function TenantApp() {
     { key: '/account', label: 'บัญชีของฉัน', icon: <SettingOutlined /> },
   ];
   return (
-    <Shell items={items} title="ระบบบริหารงานสำนักงานบัญชี" banner={<SubscriptionBanner />}>
+    <Shell items={items} title="ระบบบริหารงานสำนักงานบัญชี" banner={<SubscriptionBanner />} headerExtra={<Bell />}>
       <Routes>
-        <Route path="/" element={<Home />} />
+        <Route path="/" element={mod('M6') ? <Dashboard /> : <Home />} />
+        {mod('M2') && <Route path="/clients" element={<Clients />} />}
+        {mod('M2') && <Route path="/clients/:id" element={<ClientProfile />} />}
+        {mod('M3') && <Route path="/intake" element={<Intake />} />}
+        {mod('M4') && <Route path="/monthly" element={<Monthly />} />}
+        {mod('M5') && <Route path="/yearly" element={<Yearly />} />}
+        {mod('M1') && <Route path="/settings" element={<Settings />} />}
         <Route path="/files" element={<Files />} />
         <Route path="/users" element={<Users />} />
         <Route path="/firms" element={<Firms />} />
@@ -90,11 +104,6 @@ function Home() {
   return (
     <>
       <PageHead title={`สวัสดี ${me!.user.name}`} sub={`${t.name} · แพ็กเกจ ${t.plan.name}`} />
-      <Alert
-        type="info" showIcon style={{ marginBottom: 20 }}
-        message="flowdee เฟส 0: ฐานระบบพร้อมแล้ว"
-        description="ตอนนี้ใช้งานได้: ผู้ใช้และสิทธิ์, บ.บัญชี, ไฟล์เอกสาร, บันทึกการแก้ไข และแพ็กเกจ โมดูลงานบัญชี (รับ-ส่งเอกสาร งานภาษีรายเดือน ปิดงบ) จะเปิดในเฟส 1"
-      />
       <Card title="โมดูลในแพ็กเกจของคุณ">
         <Row gutter={[12, 12]}>
           {MODULES.map((m) => {

@@ -9,7 +9,7 @@ import { roleLabel } from './ui';
 export type NavItem = { key: string; label: string; icon: ReactNode; hidden?: boolean };
 
 /** โครงหน้าจอร่วม: เมนูซ้าย (มือถือเป็นลิ้นชัก) + แถบบน + แถบแจ้งเตือน */
-export function Shell({ items, title, banner, children }: { items: NavItem[]; title: string; banner?: ReactNode; children: ReactNode }) {
+export function Shell({ items, title, banner, headerExtra, children }: { items: NavItem[]; title: string; banner?: ReactNode; headerExtra?: ReactNode; children: ReactNode }) {
   const { me, logout, refresh } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
@@ -67,11 +67,14 @@ export function Shell({ items, title, banner, children }: { items: NavItem[]; ti
             {!screens.lg && <Button type="text" icon={<MenuOutlined />} onClick={() => setOpen(true)} aria-label="เมนู" />}
             <Typography.Text strong ellipsis style={{ maxWidth: screens.sm ? 420 : 160 }}>{me?.tenant?.name ?? 'หลังบ้าน flowdee'}</Typography.Text>
           </Space>
+          <Space size={4}>
+          {headerExtra}
           <Dropdown menu={{ items: userMenu }} trigger={['click']}>
             <Button type="text" icon={<UserOutlined />}>
               {screens.sm && <span>{me?.user.name} · {roleLabel(me?.tenant?.role ?? me?.user.role ?? '')}</span>}
             </Button>
           </Dropdown>
+          </Space>
         </Layout.Header>
         <Layout.Content style={{ padding: screens.md ? 24 : 16, maxWidth: 1280, width: '100%', margin: '0 auto' }}>{children}</Layout.Content>
       </Layout>
