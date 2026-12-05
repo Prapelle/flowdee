@@ -136,7 +136,31 @@ function addM(ymd: string, m: number) {
 }
 
 /** วันสิ้นงวดของปีบัญชี เช่น fy 2026 + '12-31' = 2026-12-31 */
-export const fyEndDate = (fiscalYear: number, fyEnd: string) => `${fiscalYear}-${fyEnd}`;
+export function fyEndDate(fiscalYear: number, fyEnd: string) {
+  const m = Number(fyEnd.slice(0, 2)), d = Number(fyEnd.slice(3, 5));
+  const last = new Date(Date.UTC(fiscalYear, m, 0)).getUTCDate(); // 29 ก.พ. ในปีที่ไม่มี → 28
+  return `${fiscalYear}-${fyEnd.slice(0, 2)}-${String(Math.min(d, last)).padStart(2, '0')}`;
+}
+/** MM-DD ที่เป็นวันสิ้นรอบบัญชีได้ (อนุญาต 02-29) */
+export function isFyEnd(v: string) {
+  if (!/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v)) return false;
+  const m = Number(v.slice(0, 2)), d = Number(v.slice(3, 5));
+  return d <= new Date(Date.UTC(2000, m, 0)).getUTCDate();
+}
+/** ยื่นครบทุกแบบที่ต้องยื่นแล้ว (ยื่นเกินกำหนดก็นับว่ายื่นแล้ว) */
+export const formsDone = (forms: FormInfo[]) => forms.some((f) => f.state !== 'na') && forms.every((f) => f.state === 'na' || f.state === 'filed' || f.state === 'late');
+/** เดือน (1–12) ที่ยื่นครบ ใช้คิด Incentive */
+export function doneMonth(forms: FormInfo[]): number | null {
+  if (!formsDone(forms)) return null;
+  const last = forms.filter((f) => f.date).map((f) => f.date!).sort().pop();
+  return last ? Number(last.slice(5, 7)) : null;
+}
+export const MONTH_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+/** ข้อความทวงเอกสารค้าง (คัดลอกไปวางใน LINE) */
+export function missingMessage(c: { prefix: string; name: string }, items: { item: string; period: string | null; due_date: string | null }[]) {
+  return [`เรียน ${clientName(c)}`, 'รบกวนส่งเอกสารที่ยังขาดดังนี้ค่ะ',
+    ...items.map((x, i) => `${i + 1}. ${x.item}${x.period ? ` (${periodLabel(x.period)})` : ''}${x.due_date ? ` กำหนดส่ง ${thDate(x.due_date)}` : ''}`), 'ขอบคุณค่ะ'].join('\n');
+}
 
 /**
  * กำหนดยื่นตามกฎหมาย (นับจากวันสิ้นงวด)

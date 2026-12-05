@@ -78,14 +78,25 @@ async function run(name, viewport) {
   await p.goto(BASE + `/clients/${ids[0]}`); await p.getByText('ลูกค้าส่งเอกสารช้า').waitFor(); await shot('04-profile');
   if (name === 'desktop') {
     await p.getByRole('tab', { name: /รับ-ส่งเอกสาร/ }).click(); await shot('05-profile-receipts');
-    await p.getByRole('button', { name: 'แก้ไข' }).click(); await p.getByText('ค่าทำบัญชี/เดือน (บาท)').waitFor(); await shot('06-client-edit');
+    await p.getByRole('tab', { name: /เอกสารค้าง/ }).click(); await shot('05b-profile-missing');
+    await p.getByRole('tab', { name: /งานรายเดือน/ }).click(); await shot('05c-profile-monthly');
+    await p.getByRole('tab', { name: /ปิดงบปี/ }).click(); await p.getByText('การตามข้อมูลลูกค้า').waitFor(); await shot('05d-profile-yearly');
+    await p.getByRole('button', { name: 'แก้ไขข้อมูล' }).click(); await p.getByText('ค่าบริการทำบัญชี/เดือน (บาท)').waitFor(); await shot('06-client-edit');
     await p.keyboard.press('Escape');
+    await p.goto(BASE + '/clients?import=1'); await p.getByText('นำเข้าบริษัทลูกค้าจาก Excel').waitFor();
+    fs.writeFileSync('/tmp/import.csv', '\uFEFFประเภท,ชื่อบริษัท,เลขผู้เสียภาษี,ค่าทำบัญชีต่อเดือน,หัก 3%,ผู้รับผิดชอบ\nบจก.,นำเข้าจากไฟล์,0105560088881,"2,500",หัก,น้องฝน\n,แถวผิด,123,,,\n');
+    await p.locator('input[type=file]').setInputFiles(fs.existsSync('/tmp/import.xlsx') ? '/tmp/import.xlsx' : '/tmp/import.csv');
+    await p.getByText(/พร้อมนำเข้า 1 ราย/).waitFor(); await shot('06b-import');
+    await p.getByRole('button', { name: 'นำเข้า 1 ราย' }).click(); await p.getByText('นำเข้าจากไฟล์').waitFor();
+    { const imp = (await ow('GET', '/api/work/clients')).clients.find((x) => x.name === 'นำเข้าจากไฟล์');
+      if (!imp || imp.fee !== 250000 || imp.wht3 !== 1 || imp.owner_id !== fon) errors.push('ข้อมูลที่นำเข้าไม่ถูกต้อง ' + JSON.stringify(imp));
+      if (fs.existsSync('/tmp/import.xlsx') && imp?.fy_end !== '06-30') errors.push('อ่านวันที่จาก Excel ไม่ถูก ' + imp?.fy_end); }
   }
-  await p.goto(BASE + '/intake'); await p.getByText('ทะเบียนรับ-ส่ง').waitFor(); await shot('07-intake');
+  await p.goto(BASE + '/intake'); await p.getByText('ทะเบียนคุมการรับ-ส่ง').waitFor(); await shot('07-intake');
   if (name === 'desktop') {
-    await p.getByRole('button', { name: 'รับเอกสาร' }).click(); await p.getByText('Checklist เอกสาร').waitFor();
+    await p.getByRole('button', { name: 'บันทึกใบรับ-ส่งเอกสาร' }).click(); await p.getByText('Checklist เอกสาร').waitFor();
     await p.locator('.ant-modal .ant-select').first().click(); await p.getByTitle('บจก. บุรีรัมย์ค้าไม้').click();
-    await p.getByLabel('รายงานภาษีซื้อ').check(); await p.getByLabel('ใบกำกับภาษีซื้อ').check();
+    await p.getByRole('checkbox', { name: 'รายงานภาษีซื้อ' }).check(); await p.getByRole('checkbox', { name: 'ใบกำกับภาษีซื้อ' }).check(); await p.getByLabel('หมายเหตุ ใบกำกับภาษีซื้อ').fill('ขาด 2 ใบ');
     await shot('08-receipt-new');
     await p.getByRole('button', { name: 'บันทึกและออกเลขที่' }).click();
     await p.getByText(/บันทึกแล้ว เลขที่ MAC/).waitFor();
@@ -93,18 +104,33 @@ async function run(name, viewport) {
   }
   await p.goto(BASE + '/monthly'); await p.getByText('งานประจำเดือนภาษี').first().waitFor(); await p.getByText('สยามเทรดดิ้ง').first().waitFor(); await shot('10-monthly');
   if (name === 'desktop') {
-    await p.getByRole('button', { name: 'ยอด' }).first().click(); await p.getByText('ข้อความแจ้งลูกค้า').waitFor(); await shot('11-monthly-drawer');
+    await p.getByRole('button', { name: 'รายละเอียด' }).first().click(); await p.getByText('ข้อความแจ้งลูกค้า (คัดลอกไปวางใน LINE ได้)').waitFor(); await shot('11-monthly-drawer');
     await p.keyboard.press('Escape');
   }
-  await p.goto(BASE + '/yearly'); await p.getByRole('tab', { name: 'ความคืบหน้า' }).waitFor(); await p.getByText('สยามเทรดดิ้ง').first().waitFor(); await shot('12-yearly');
+  await p.goto(BASE + '/yearly'); await p.getByRole('tab', { name: 'กำหนดยื่นและผลค่าปรับ' }).waitFor(); await p.getByText('สยามเทรดดิ้ง').first().waitFor(); await shot('12-yearly');
   if (name === 'desktop') {
-    await p.getByRole('tab', { name: 'วันยื่นงบ' }).click(); await shot('13-forms');
-    await p.getByRole('tab', { name: /รอบปิดงบ/ }).click(); await shot('14-groups');
-    await p.getByRole('tab', { name: 'ความคืบหน้า' }).click();
+    await p.getByRole('tab', { name: 'Incentive ปิดงบเร็ว' }).click(); await shot('13-incentive');
+    await p.getByRole('tab', { name: 'ความคืบหน้าแต่ละขั้น' }).click(); await shot('14-progress');
     await p.locator('.ant-tabs-tabpane-active tbody tr').filter({ hasText: 'สยามเทรดดิ้ง' }).locator('td').nth(2).click(); await p.getByText('การตามข้อมูลลูกค้า').waitFor(); await shot('15-steps');
     await p.keyboard.press('Escape');
   }
-  await p.goto(BASE + '/settings'); await p.getByText('เลขที่เอกสาร (แยกตาม บ.บัญชี)').waitFor(); await shot('16-settings');
+  await p.goto(BASE + '/settings'); await p.getByText('ลูกค้าในแต่ละรอบ').waitFor(); await shot('16-settings-groups');
+  if (name === 'desktop') {
+    await p.getByRole('tab', { name: 'เลขที่เอกสาร' }).click(); await p.getByRole('columnheader', { name: 'ตัวอย่างเลขที่ถัดไป' }).waitFor(); await shot('17-settings-numbering');
+    await p.getByRole('button', { name: 'แก้ไข' }).first().click(); await p.getByText(/^เลขที่ใบรับ-ส่งเอกสาร/).waitFor();
+    if (await p.locator('.ant-modal input').first().inputValue() !== 'MAC') errors.push('ฟอร์มแก้เลขที่เอกสารไม่แสดงค่าเดิม');
+    await shot('18-numbering-edit'); await p.keyboard.press('Escape');
+    // บ.บัญชีที่ 2 + ตัวกรองด้านบน
+    await su('PATCH', `/api/admin/tenants/${t.id}`, { max_firms: 3 });
+    const f2 = (await ow('POST', '/api/app/firms', { name: 'แม็กซ์ ออดิท', short_name: 'MAX-A' })).id;
+    await ow('POST', '/api/work/clients', { prefix: 'บจก.', name: 'ลูกค้าของ บ.สอง', firm_id: f2 });
+    await p.goto(BASE + '/clients'); await p.getByText('ลูกค้าของ บ.สอง').waitFor();
+    await p.getByLabel('บ.บัญชี').first().click(); await p.getByTitle('MAX-A').click();
+    await p.waitForTimeout(800);
+    if (await p.getByText('สยามเทรดดิ้ง').count()) errors.push('กรอง บ.บัญชีแล้วยังเห็นลูกค้า บ.อื่น');
+    await shot('19-firm-filter');
+    await p.getByLabel('บ.บัญชี').first().click(); await p.getByTitle('ทุก บ.บัญชี').click();
+  }
   await p.close();
 }
 await run('desktop', { width: 1360, height: 860 });

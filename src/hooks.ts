@@ -38,15 +38,46 @@ export interface Meta {
   auditors: { id: string; name: string; license_no: string | null; active: number }[];
 }
 let meta: Meta | null = null;
+let metaKey = '';
 let loadingMeta: Promise<void> | null = null;
 const subs = new Set<() => void>();
 export function reloadMeta() {
-  loadingMeta = api.get<Meta>('/work/meta').then((m) => { meta = m; subs.forEach((f) => f()); }).catch(() => {}).finally(() => { loadingMeta = null; });
+  const key = metaKey;
+  loadingMeta = api.get<Meta>('/work/meta').then((m) => { if (key === metaKey) { meta = m; subs.forEach((f) => f()); } }).catch(() => {}).finally(() => { loadingMeta = null; });
   return loadingMeta;
 }
 export function useMeta() {
+  const { me } = useAuth();
+  const key = `${me?.user.id ?? ''}|${me?.tenant?.id ?? ''}`;
   const m = useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => meta);
-  useEffect(() => { if (!meta && !loadingMeta) reloadMeta(); }, []);
-  return m;
+  useEffect(() => {
+    // เปลี่ยนผู้ใช้หรือสำนักงาน (ออกจากระบบ / เข้าดูแทน) → ล้างข้อมูลเดิมแล้วโหลดใหม่
+    if (key !== metaKey) { metaKey = key; meta = null; subs.forEach((f) => f()); if (me?.tenant) reloadMeta(); return; }
+    if (!meta && !loadingMeta && me?.tenant) reloadMeta();
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return key === metaKey ? m : null;
 }
 export const userName = (m: Meta | null, id: string | null | undefined) => (id && m?.users.find((u) => u.id === id)?.name) || '–';
+
+/* ---------- ตัวกรอง บ.บัญชี (แถบด้านบน) จำไว้ในเครื่อง ---------- */
+let firm: string = (() => { try { return localStorage.getItem('fd_firm') || ''; } catch { return ''; } })();
+const firmSubs = new Set<() => void>();
+export function setFirm(v: string) {
+  firm = v;
+  try { localStorage.setItem('fd_firm', v); } catch { /* ignore */ }
+  firmSubs.forEach((f) => f());
+}
+export function useFirm(): [string, (v: string) => void] {
+  const meta = useMeta();
+  const v = useSyncExternalStore((f) => { firmSubs.add(f); return () => firmSubs.delete(f); }, () => firm);
+  // บ.บัญชีที่เลือกไว้ถูกลบไปแล้ว → กลับเป็นทั้งหมด
+  const valid = !v || !meta || meta.firms.some((x) => x.id === v) ? v : '';
+  return [valid, setFirm];
+}
+/** ต่อ ?firm= ให้ path ตาม บ.บัญชีที่เลือก */
+export function useFirmPath(path: string | null) {
+  const [f] = useFirm();
+  if (!path || !f) return path;
+  return path + (path.includes('?') ? '&' : '?') + 'firm=' + encodeURIComponent(f);
+}
+export const firmShort = (m: Meta | null, id: string | null | undefined) => m?.firms.find((f) => f.id === id)?.short_name || m?.firms.find((f) => f.id === id)?.name || '';

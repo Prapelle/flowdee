@@ -80,8 +80,11 @@ export interface ClientRow {
 }
 export const CLIENT_FIELDS = ['firm_id', 'prefix', 'name', 'tax_id', 'branch', 'owner_id', 'auditor_id', 'fee', 'wht3', 'pay_by', 'fy_end', 'contact_name', 'contact_phone', 'contact_email', 'line_group', 'address', 'note', 'active'] as const;
 export const clients = {
-  list: (db: DB, tenantId: string, includeInactive = false) =>
-    all<ClientRow>(db, `SELECT * FROM clients WHERE tenant_id = ? ${includeInactive ? '' : 'AND active = 1'} ORDER BY name`, tenantId),
+  list: (db: DB, tenantId: string, includeInactive = false, firmId: string | null = null) =>
+    firmId
+      ? all<ClientRow>(db, `SELECT * FROM clients WHERE tenant_id = ? AND firm_id = ? ${includeInactive ? '' : 'AND active = 1'} ORDER BY name`, tenantId, firmId)
+      : all<ClientRow>(db, `SELECT * FROM clients WHERE tenant_id = ? ${includeInactive ? '' : 'AND active = 1'} ORDER BY name`, tenantId),
+  countForFirm: async (db: DB, tenantId: string, firmId: string) => (await one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM clients WHERE tenant_id = ? AND firm_id = ?', tenantId, firmId))?.n ?? 0,
   get: (db: DB, tenantId: string, id: string) => one<ClientRow>(db, 'SELECT * FROM clients WHERE id = ? AND tenant_id = ?', id, tenantId),
   countActive: async (db: DB, tenantId: string) => (await one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM clients WHERE tenant_id = ? AND active = 1', tenantId))?.n ?? 0,
   async create(db: DB, tenantId: string, c: Partial<ClientRow>) {
@@ -102,6 +105,9 @@ export const clients = {
 export interface CommentRow { id: string; tenant_id: string; client_id: string; user_id: string | null; author: string; body: string; follow_date: string | null; follow_done: number; created_at: string }
 export const comments = {
   forClient: (db: DB, tenantId: string, clientId: string) => all<CommentRow>(db, 'SELECT * FROM client_comments WHERE tenant_id = ? AND client_id = ? ORDER BY created_at DESC LIMIT 300', tenantId, clientId),
+  /** ไฟล์แนบของความเห็นทั้งหมดของลูกค้ารายนี้ */
+  files: (db: DB, tenantId: string, clientId: string) =>
+    all<import('./repo').FileRow>(db, `SELECT f.* FROM files f JOIN client_comments c ON c.id = f.ref_id AND c.tenant_id = f.tenant_id WHERE f.tenant_id = ? AND f.ref_type = 'comment' AND c.client_id = ? ORDER BY f.created_at`, tenantId, clientId),
   get: (db: DB, tenantId: string, id: string) => one<CommentRow>(db, 'SELECT * FROM client_comments WHERE id = ? AND tenant_id = ?', id, tenantId),
   openFollows: (db: DB, tenantId: string, untilYmd: string) =>
     all<CommentRow>(db, 'SELECT * FROM client_comments WHERE tenant_id = ? AND follow_done = 0 AND follow_date IS NOT NULL AND follow_date <= ? ORDER BY follow_date', tenantId, untilYmd),
@@ -118,14 +124,19 @@ export const comments = {
 export interface ReceiptRow { id: string; tenant_id: string; client_id: string; firm_id: string; doc_no: string; doc_date: string; direction: string; period: string | null; method: string | null; receiver_id: string | null; note: string | null; created_by: string | null; created_at: string }
 export interface ReceiptItem { category: string | null; item: string; kind: string | null; qty: number; remark: string | null }
 export const receipts = {
-  async list(db: DB, tenantId: string, clientId?: string, limit = 300) {
-    const rows = clientId
-      ? await all<ReceiptRow>(db, 'SELECT * FROM receipts WHERE tenant_id = ? AND client_id = ? ORDER BY doc_date DESC, created_at DESC LIMIT ?', tenantId, clientId, limit)
-      : await all<ReceiptRow>(db, 'SELECT * FROM receipts WHERE tenant_id = ? ORDER BY doc_date DESC, created_at DESC LIMIT ?', tenantId, limit);
+  /** ดึงรายการเอกสารด้วย subquery (D1 จำกัดตัวแปรต่อคำสั่ง 100 ตัว ห้ามใช้ IN (?,?,...) ยาวๆ) */
+  async list(db: DB, tenantId: string, opt: { clientId?: string; firmId?: string | null; limit?: number } = {}) {
+    const where = ['tenant_id = ?'], args: unknown[] = [tenantId];
+    if (opt.clientId) { where.push('client_id = ?'); args.push(opt.clientId); }
+    if (opt.firmId) { where.push('firm_id = ?'); args.push(opt.firmId); }
+    const base = `SELECT id FROM receipts WHERE ${where.join(' AND ')} ORDER BY doc_date DESC, created_at DESC LIMIT ?`;
+    const lim = opt.limit ?? 300;
+    const rows = await all<ReceiptRow>(db, `SELECT * FROM receipts WHERE id IN (${base}) ORDER BY doc_date DESC, created_at DESC`, ...args, lim);
     if (!rows.length) return [];
-    const ids = rows.map((r) => r.id);
-    const items = await all<ReceiptItem & { receipt_id: string }>(db, `SELECT receipt_id, category, item, kind, qty, remark FROM receipt_items WHERE tenant_id = ? AND receipt_id IN (${ids.map(() => '?').join(',')}) ORDER BY sort`, tenantId, ...ids);
-    return rows.map((r) => ({ ...r, items: items.filter((i) => i.receipt_id === r.id) }));
+    const items = await all<ReceiptItem & { receipt_id: string }>(db, `SELECT receipt_id, category, item, kind, qty, remark FROM receipt_items WHERE receipt_id IN (${base}) ORDER BY sort`, ...args, lim);
+    const by = new Map<string, ReceiptItem[]>();
+    for (const i of items) { const a = by.get(i.receipt_id) ?? []; a.push(i); by.set(i.receipt_id, a); }
+    return rows.map((r) => ({ ...r, items: by.get(r.id) ?? [] }));
   },
   async create(db: DB, r: Omit<ReceiptRow, 'id' | 'created_at'>, items: ReceiptItem[]) {
     const id = newId('r_');

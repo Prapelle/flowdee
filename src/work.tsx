@@ -1,61 +1,88 @@
 // เฟส 1: ภาพรวม แจ้งเตือน บริษัทลูกค้า Profile และตั้งค่า
-import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  App, Badge, Button, Card, Checkbox, Col, DatePicker, Descriptions, Empty, Form, Input, InputNumber, List, Modal, Popover, Progress, Row, Segmented, Select, Space,
-  Statistic, Switch, Table, Tabs, Tag, Timeline, Tooltip, Typography, Upload,
+  Alert, App, Badge, Grid, Button, Card, Checkbox, Col, DatePicker, Descriptions, Empty, Form, Input, InputNumber, List, Modal, Popover, Progress, Row, Segmented, Select, Space,
+  Statistic, Switch, Table, Tabs, Tag, Timeline, Typography, Upload,
 } from 'antd';
-import { BellOutlined, CheckOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PaperClipOutlined, PlusOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
+import { BellOutlined, CheckOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, ImportOutlined, PaperClipOutlined, PlusOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api, downloadFile } from './api';
 import { useAuth } from './auth';
 import { PageHead } from './shell';
-import { reloadMeta, useCanWrite, useLoad, useManager, useMeta, useModule, userName } from './hooks';
-import { errMsg, fbytes, fdate, fdatetime } from './ui';
+import { firmShort, reloadMeta, useCanWrite, useFirm, useFirmPath, useLoad, useManager, useMeta, useModule, userName } from './hooks';
+import { copyText, errMsg, fbytes, fdate, fdatetime } from './ui';
+import { downloadCsv, readTable } from './xlsx';
 import {
-  baht, CLIENT_PREFIXES, clientName, FILE_CATS, mTone, periodLabel, RESETS, Y_GROUPS,
+  baht, CLIENT_PREFIXES, clientName, FILE_CATS, FORMS, missingMessage, mTone, periodLabel, RESETS, thDate,
 } from '../shared/accounting';
-import { MonthlyStatusTag, ReceiptTable, StepTag } from './work2';
+import { FormCell, GroupsPanel, MonthlyDrawer, MonthlyStatusTag, ReceiptModal, ReceiptTable, StepsEditor } from './work2';
 
 export const TONE_COLOR = { good: 'green', office: 'gold', customer: 'blue', idle: 'default' } as const;
 const toSatang = (v: number | null | undefined) => Math.round((v ?? 0) * 100);
 const fromSatang = (v: number) => v / 100;
 
-/* ====================== กระดิ่งแจ้งเตือน ====================== */
-interface Notice { key: string; kind: string; level: 'danger' | 'warn' | 'info'; title: string; detail: string; date: string | null; client_id: string | null; mine: boolean; read: boolean }
-const KIND_LABEL: Record<string, string> = { follow: 'ติดตาม', missing: 'เอกสารค้าง', monthly: 'ภาษีรายเดือน', form: 'ยื่นงบ', plan: 'แพ็กเกจ' };
+/* ====================== ตัวเลือก บ.บัญชี (แถบด้านบน) ====================== */
+export function FirmPicker() {
+  const meta = useMeta();
+  const [firm, setFirm] = useFirm();
+  const screens = Grid.useBreakpoint();
+  if (!meta || meta.firms.length < 2) return null;
+  return (
+    <Select size="small" value={firm} onChange={setFirm} style={{ width: screens.sm ? 160 : 96 }} popupMatchSelectWidth={false} aria-label="บ.บัญชี"
+      options={[{ value: '', label: 'ทุก บ.บัญชี' }, ...meta.firms.map((f) => ({ value: f.id, label: f.short_name || f.name }))]} />
+  );
+}
+
+/* ====================== แจ้งเตือน ====================== */
+export interface Notice { key: string; kind: 'todo' | 'review' | 'overdue'; type: string; title: string; detail: string; date: string | null; client_id: string | null; owner_id: string | null; href: string; mine: boolean; read: boolean }
+export const KIND: Record<Notice['kind'], { label: string; color: string; badge: 'processing' | 'warning' | 'error' }> = {
+  todo: { label: 'ต้องทำ', color: 'blue', badge: 'processing' },
+  review: { label: 'ต้องตรวจ', color: 'gold', badge: 'warning' },
+  overdue: { label: 'งานค้าง', color: 'red', badge: 'error' },
+};
+
+function NoticeItem({ n, onOpen }: { n: Notice; onOpen: (n: Notice) => void }) {
+  const meta = useMeta();
+  return (
+    <List.Item onClick={() => onOpen(n)} style={{ cursor: 'pointer', background: n.read ? undefined : '#f0f7f4', paddingInline: 8 }}>
+      <List.Item.Meta
+        title={<Space size={6} wrap><Tag color={KIND[n.kind].color} style={{ marginInlineEnd: 0 }}>{KIND[n.kind].label}</Tag><span style={{ fontWeight: n.read ? 400 : 600 }}>{n.title}</span></Space>}
+        description={<Typography.Text type="secondary" style={{ fontSize: 12 }}>{n.detail}{n.date ? ` · ${thDate(n.date)}` : ''}{n.owner_id ? ` · ${userName(meta, n.owner_id)}` : ''}</Typography.Text>}
+      />
+    </List.Item>
+  );
+}
+function useOpenNotice(after?: () => void) {
+  const nav = useNavigate();
+  return (n: Notice) => {
+    if (!n.read) api.post('/work/notifications/read', { keys: [n.key] }).then(after).catch(() => {});
+    nav(n.href);
+  };
+}
 
 export function Bell() {
+  const path = useFirmPath('/work/notifications')!;
   const [data, setData] = useState<{ items: Notice[]; unread: number } | null>(null);
   const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<string>('all');
   const [onlyMine, setOnlyMine] = useState(false);
-  const nav = useNavigate();
-  const load = () => api.get('/work/notifications').then(setData).catch(() => {});
-  useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, []);
-  const items = (data?.items ?? []).filter((n) => !onlyMine || n.mine);
-  const markAll = async () => { await api.post('/work/notifications/read', { keys: (data?.items ?? []).map((n) => n.key) }); load(); };
-  const go = async (n: Notice) => {
-    if (!n.read) api.post('/work/notifications/read', { keys: [n.key] }).then(load);
-    setOpen(false);
-    nav(n.client_id ? `/clients/${n.client_id}` : n.kind === 'monthly' ? '/monthly' : n.kind === 'plan' ? '/plan' : '/');
-  };
+  const load = () => api.get(path).then(setData).catch(() => {});
+  useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
+  const all = (data?.items ?? []).filter((n) => !onlyMine || n.mine);
+  const items = all.filter((n) => kind === 'all' || n.kind === kind);
+  const markAll = async () => { await api.post('/work/notifications/read', { keys: items.map((n) => n.key) }); load(); };
+  const openNotice = useOpenNotice(load);
   const content = (
-    <div style={{ width: 340, maxWidth: '86vw' }}>
-      <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 8 }}>
-        <Segmented size="small" value={onlyMine ? 'mine' : 'all'} onChange={(v) => setOnlyMine(v === 'mine')} options={[{ value: 'all', label: 'ทั้งหมด' }, { value: 'mine', label: 'ของฉัน' }]} />
-        <Button size="small" type="link" onClick={markAll} disabled={!data?.unread}>อ่านทั้งหมด</Button>
+    <div style={{ width: 380, maxWidth: '86vw' }}>
+      <Segmented size="small" block value={kind} onChange={(v) => setKind(String(v))} style={{ marginBottom: 8 }}
+        options={[{ value: 'all', label: `ทั้งหมด ${all.length}` }, ...(['overdue', 'review', 'todo'] as const).map((k) => ({ value: k, label: `${KIND[k].label} ${all.filter((n) => n.kind === k).length}` }))]} />
+      <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 4 }}>
+        <Checkbox checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)}>เฉพาะงานของฉัน</Checkbox>
+        <Button size="small" type="link" onClick={markAll} disabled={!items.some((n) => !n.read)}>อ่านทั้งหมด</Button>
       </Space>
-      <List
-        size="small" dataSource={items} locale={{ emptyText: 'ไม่มีแจ้งเตือน' }} style={{ maxHeight: 420, overflow: 'auto' }}
-        renderItem={(n) => (
-          <List.Item onClick={() => go(n)} style={{ cursor: 'pointer', background: n.read ? undefined : '#f0f7f4', paddingInline: 8 }}>
-            <List.Item.Meta
-              title={<Space size={4}><Badge status={n.level === 'danger' ? 'error' : n.level === 'warn' ? 'warning' : 'processing'} /><span style={{ fontWeight: n.read ? 400 : 600 }}>{n.title}</span></Space>}
-              description={<><div>{n.detail}</div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{KIND_LABEL[n.kind]}{n.date ? ` · ${fdate(n.date)}` : ''}</Typography.Text></>}
-            />
-          </List.Item>
-        )}
-      />
+      <List size="small" dataSource={items} locale={{ emptyText: 'ไม่มีแจ้งเตือน' }} style={{ maxHeight: 440, overflow: 'auto' }}
+        renderItem={(n) => <NoticeItem n={n} onOpen={(x) => { setOpen(false); openNotice(x); }} />} />
     </div>
   );
   return (
@@ -70,61 +97,50 @@ export function Bell() {
 /* ====================== ภาพรวม ====================== */
 export function Dashboard() {
   const { me } = useAuth();
-  const { data, loading } = useLoad<any>('/work/dashboard');
+  const [firm] = useFirm();
+  const meta = useMeta();
+  const { data, loading, reload } = useLoad<any>(useFirmPath('/work/dashboard'));
   const nav = useNavigate();
-  const metaM = useMeta();
   const manager = useManager();
+  const openNotice = useOpenNotice(reload);
   if (!data) return <Card loading={loading} />;
   const m = data.monthly;
   return (
     <>
-      <PageHead title={`สวัสดี ${me!.user.name}`} sub={`วันนี้ ${fdate(data.today)} · งานภาษีงวด ${periodLabel(data.period)} · ปิดงบปี ${data.fy + 543}`} />
+      <PageHead title={`สวัสดี ${me!.user.name}`} sub={`งานที่ต้องตามของทั้งสำนักงาน ณ ${thDate(data.today)}${firm ? ` · ${firmShort(meta, firm)}` : ''}`} />
+      {!meta?.auditors.length && manager && (
+        <Alert type="info" showIcon style={{ marginBottom: 16 }} message="เริ่มต้นใช้งาน: ตั้งเลขที่เอกสาร ผู้สอบบัญชี และรอบปิดงบ แล้วเพิ่มหรือนำเข้าบริษัทลูกค้า"
+          action={<Space><Button size="small" onClick={() => nav('/settings')}>ตั้งค่างานบัญชี</Button><Button size="small" onClick={() => nav('/clients?import=1')}>นำเข้าลูกค้า</Button></Space>} />
+      )}
       <Row gutter={[16, 16]}>
-        <Col xs={12} md={6}><Card hoverable onClick={() => nav('/clients')}><Statistic title="บริษัทลูกค้า" value={data.clients} suffix="ราย" /><Typography.Text type="secondary">ของฉัน {data.myClients} ราย</Typography.Text></Card></Col>
-        <Col xs={12} md={6}><Card hoverable onClick={() => nav('/monthly')}><Statistic title={`ภาษีงวด ${periodLabel(data.period)}`} value={m.done} suffix={`/ ${m.total}`} /><Progress percent={m.total ? Math.round((m.done / m.total) * 100) : 0} size="small" showInfo={false} /></Card></Col>
-        <Col xs={12} md={6}><Card hoverable onClick={() => nav('/yearly')}><Statistic title={`ปิดงบปี ${data.fy + 543}`} value={data.yearly.avgPct} suffix="%" /><Typography.Text type="secondary">เสร็จแล้ว {data.yearly.done} ราย</Typography.Text></Card></Col>
-        <Col xs={12} md={6}><Card hoverable onClick={() => nav('/intake?tab=missing')}><Statistic title="เอกสารค้างรับ" value={data.missingOpen} suffix="รายการ" valueStyle={{ color: data.missingOpen ? '#c2410c' : undefined }} /></Card></Col>
+        <Col xs={12} md={6}><Card><Statistic title="งานค้างและเกินกำหนด" value={data.counts.overdue} valueStyle={{ color: data.counts.overdue ? '#cf1322' : undefined }} /><Typography.Text type="secondary">ต้องตรวจ {data.counts.review} · ต้องทำ {data.counts.todo}</Typography.Text></Card></Col>
+        <Col xs={12} md={6}><Card hoverable onClick={() => nav('/monthly')}><Statistic title={`งานภาษี ${periodLabel(data.period)} ยังไม่ปิด`} value={m.total - m.done} suffix={`/ ${m.total}`} /><Typography.Text type="secondary">เอกสารค้างรับ {data.missingOpen} รายการ</Typography.Text></Card></Col>
+        <Col xs={12} md={6}><Card hoverable onClick={() => nav('/yearly')}><Statistic title={`งบปี ${data.fy + 543} ยื่นครบแล้ว`} value={data.yearly.done} suffix={`/ ${data.yearly.total}`} /><Typography.Text type="secondary">ประชุมผู้ถือหุ้นภายใน 4 เดือนหลังปิดงวด</Typography.Text></Card></Col>
+        <Col xs={12} md={6}><Card hoverable onClick={() => nav('/monthly')}><Statistic title={`ค่าบริการ ${periodLabel(data.period)} เก็บแล้ว`} value={baht(m.feeGot)} /><Typography.Text type="secondary">จาก {baht(m.feeTotal)} บาท</Typography.Text></Card></Col>
       </Row>
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} lg={14}>
-          <Card title={`สถานะภาษีงวด ${periodLabel(data.period)}`} extra={<Button type="link" onClick={() => nav('/monthly')}>เปิดตาราง</Button>}>
-            <Space wrap>
-              {Object.entries(m.statusCount as Record<string, number>).sort((a, b) => b[1] - a[1]).map(([s, n]) => (
-                <Tag key={s} color={TONE_COLOR[mTone(s)]} style={{ padding: '2px 8px' }}>{s} · {n}</Tag>
-              ))}
-              {!m.total && <Typography.Text type="secondary">ยังไม่มีบริษัทลูกค้า</Typography.Text>}
-            </Space>
-            <Descriptions size="small" column={{ xs: 1, sm: 2 }} style={{ marginTop: 16 }}>
-              <Descriptions.Item label="ยอดภาษีรวม">{baht(m.taxTotal)} บาท</Descriptions.Item>
-              <Descriptions.Item label="ค่าทำบัญชีสุทธิ">{baht(m.feeTotal)} บาท</Descriptions.Item>
-            </Descriptions>
+          <Card title="แจ้งเตือนงาน" extra={<Typography.Text type="secondary">ทั้งหมด {data.noticeTotal} รายการ · ดูครบที่กระดิ่งด้านบน</Typography.Text>} styles={{ body: { paddingTop: 0 } }}>
+            {data.notices.length ? <List size="small" dataSource={data.notices} renderItem={(n: Notice) => <NoticeItem n={n} onOpen={openNotice} />} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="ไม่มีงานค้าง" />}
           </Card>
-          {data.people.length > 0 && (
-            <Card title="งานตามผู้รับผิดชอบ" style={{ marginTop: 16 }}>
-              <Table size="small" rowKey="id" pagination={false} dataSource={data.people} columns={[
-                { title: 'ผู้รับผิดชอบ', dataIndex: 'name' },
-                { title: 'ลูกค้า', dataIndex: 'clients', align: 'right' },
-                { title: 'ภาษีรายเดือนค้าง', dataIndex: 'monthlyOpen', align: 'right', render: (v: number) => (v ? <Tag color="blue">{v}</Tag> : <Tag color="green">ครบ</Tag>) },
-              ]} />
-            </Card>
-          )}
         </Col>
         <Col xs={24} lg={10}>
-          <Card title="ต้องติดตามใน 7 วัน">
-            {data.follows.length ? (
-              <List size="small" dataSource={data.follows} renderItem={(f: any) => (
-                <List.Item onClick={() => nav(`/clients/${f.client_id}`)} style={{ cursor: 'pointer' }}>
-                  <List.Item.Meta title={<Space><Tag color={f.follow_date < data.today ? 'red' : 'gold'}>{fdate(f.follow_date)}</Tag>{f.author}</Space>} description={f.body} />
-                </List.Item>
-              )} />
-            ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="ไม่มีงานที่ต้องติดตาม" />}
+          <Card title="งานค้างตามผู้รับผิดชอบ" styles={{ body: { padding: 0 } }}>
+            <Table size="small" rowKey="id" pagination={false} dataSource={data.people} locale={{ emptyText: 'ยังไม่มีบริษัทลูกค้า' }} columns={[
+              { title: 'ผู้รับผิดชอบ', dataIndex: 'name' },
+              { title: 'ลูกค้า', dataIndex: 'clients', align: 'right' },
+              { title: 'ภาษีรายเดือน', dataIndex: 'monthlyOpen', align: 'right', render: (v: number) => (v ? <Tag color="blue">{v}</Tag> : <Tag color="green">ครบ</Tag>) },
+              { title: 'ปิดงบ', dataIndex: 'yearlyOpen', align: 'right' },
+              { title: 'แจ้งเตือน', dataIndex: 'notices', align: 'right', render: (v: number) => (v ? <Tag color="red">{v}</Tag> : 0) },
+            ]} />
           </Card>
-          {!metaM?.auditors.length && manager && (
-            <Card size="small" style={{ marginTop: 16 }}>
-              <Typography.Text type="secondary">เริ่มต้นใช้งาน: ตั้งเลขที่เอกสาร ผู้สอบบัญชี และรอบปิดงบที่หน้า </Typography.Text>
-              <Button type="link" size="small" onClick={() => nav('/settings')}>ตั้งค่างานบัญชี</Button>
-            </Card>
-          )}
+          <Card size="small" style={{ marginTop: 16 }}>
+            <Descriptions size="small" column={1}>
+              <Descriptions.Item label={`ยอดภาษีรวม ${periodLabel(data.period)}`}>{baht(m.taxTotal)} บาท</Descriptions.Item>
+              <Descriptions.Item label="กำหนดยื่นออนไลน์">{thDate(data.due)}</Descriptions.Item>
+              <Descriptions.Item label="บริษัทลูกค้าของฉัน">{data.myClients} จาก {data.clients} ราย</Descriptions.Item>
+            </Descriptions>
+          </Card>
         </Col>
       </Row>
     </>
@@ -136,78 +152,166 @@ export interface ClientRow {
   id: string; firm_id: string; prefix: string; name: string; tax_id: string | null; branch: string | null; owner_id: string | null; auditor_id: string | null;
   fee: number; wht3: number; pay_by: string; fy_end: string; contact_name: string | null; contact_phone: string | null; contact_email: string | null;
   line_group: string | null; address: string | null; note: string | null; active: number; missing?: number;
+  group?: { id: string; name: string } | null; monthly_status?: string; year?: { started: boolean; pct: number; done: boolean };
 }
 
-export function ClientForm({ initial, onDone, onCancel }: { initial?: ClientRow; onDone: (id: string) => void; onCancel: () => void }) {
+export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: ClientRow; groupId?: string | null; onDone: (id: string) => void; onCancel: () => void }) {
   const meta = useMeta();
   const { me } = useAuth();
+  const [firm] = useFirm();
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
   const { message } = App.useApp();
+  const m5 = useModule('M5');
+  const fy = m5 ? meta?.defaultFy : undefined;
+  const groups = useLoad<{ groups: { id: string; name: string }[] }>(fy ? `/work/groups?fy=${fy}` : null);
   const save = async (v: any) => {
     setSaving(true);
     try {
-      const body = { ...v, fee: toSatang(v.fee), fy_end: v.fy_end ? v.fy_end.format('MM-DD') : '12-31' };
-      if (initial) { await api.patch(`/work/clients/${initial.id}`, body); onDone(initial.id); }
-      else { const r = await api.post('/work/clients', body); onDone(r.id); }
+      const { group_id, ...rest } = v;
+      const body = { ...rest, fee: toSatang(v.fee), fy_end: v.fy_end ? v.fy_end.format('MM-DD') : '12-31' };
+      let id = initial?.id;
+      if (id) await api.patch(`/work/clients/${id}`, body);
+      else id = (await api.post('/work/clients', body)).id as string;
+      if (fy && (group_id ?? null) !== (groupId ?? null)) await api.put(`/work/yearly/${id}/${fy}`, { group_id: group_id || null });
       message.success('บันทึกแล้ว');
+      onDone(id!);
     } catch (e) { message.error(errMsg(e)); } finally { setSaving(false); }
   };
+  const watchFirm = Form.useWatch('firm_id', form);
   return (
     <Form
       form={form} layout="vertical" onFinish={save} requiredMark="optional"
-      initialValues={initial ? { ...initial, fee: fromSatang(initial.fee), wht3: !!initial.wht3, fy_end: dayjs(`2000-${initial.fy_end}`) } : { prefix: 'บจก.', firm_id: meta?.firms[0]?.id, owner_id: me?.user.id, pay_by: 'self', wht3: false, fee: 0, fy_end: dayjs('2000-12-31') }}
+      initialValues={initial
+        ? { ...initial, fee: fromSatang(initial.fee), wht3: !!initial.wht3, fy_end: dayjs(`2000-${initial.fy_end}`), group_id: groupId ?? '' }
+        : { prefix: 'บจก.', firm_id: firm || meta?.firms[0]?.id, owner_id: me?.user.id, pay_by: 'self', wht3: true, fee: 0, fy_end: dayjs('2000-12-31'), group_id: '' }}
     >
       <Row gutter={12}>
-        <Col xs={8} md={5}><Form.Item name="prefix" label="ประเภท" rules={[{ required: true }]}><Select options={CLIENT_PREFIXES.map((p) => ({ value: p, label: p }))} /></Form.Item></Col>
-        <Col xs={16} md={11}><Form.Item name="name" label="ชื่อบริษัท / ชื่อลูกค้า" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input maxLength={200} /></Form.Item></Col>
-        <Col xs={14} md={5}><Form.Item name="tax_id" label="เลขผู้เสียภาษี" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]}><Input maxLength={13} inputMode="numeric" /></Form.Item></Col>
+        <Col xs={24} md={8}><Form.Item name="firm_id" label="อยู่ภายใต้ บ.บัญชี" rules={[{ required: true }]} extra={watchFirm ? `ใบรับเอกสารของลูกค้ารายนี้จะใช้เลขที่ของ ${firmShort(meta, watchFirm)}` : undefined}><Select options={meta?.firms.map((f) => ({ value: f.id, label: f.name }))} /></Form.Item></Col>
+        <Col xs={8} md={4}><Form.Item name="prefix" label="ประเภท" rules={[{ required: true }]}><Select options={CLIENT_PREFIXES.map((p) => ({ value: p, label: p }))} /></Form.Item></Col>
+        <Col xs={16} md={12}><Form.Item name="name" label="ชื่อบริษัท / ชื่อลูกค้า" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input maxLength={200} /></Form.Item></Col>
+        <Col xs={14} md={6}><Form.Item name="tax_id" label="เลขนิติบุคคล / เลขผู้เสียภาษี" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]}><Input maxLength={13} inputMode="numeric" /></Form.Item></Col>
         <Col xs={10} md={3}><Form.Item name="branch" label="สาขา"><Input placeholder="สนญ." /></Form.Item></Col>
-        <Col xs={24} md={8}><Form.Item name="firm_id" label="บ.บัญชีที่ดูแล" rules={[{ required: true }]}><Select options={meta?.firms.map((f) => ({ value: f.id, label: f.name }))} /></Form.Item></Col>
-        <Col xs={12} md={8}><Form.Item name="owner_id" label="ผู้รับผิดชอบ"><Select allowClear options={meta?.users.map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
-        <Col xs={12} md={8}><Form.Item name="auditor_id" label="ผู้สอบบัญชี"><Select allowClear options={meta?.auditors.filter((a) => a.active).map((a) => ({ value: a.id, label: a.name }))} /></Form.Item></Col>
-        <Col xs={12} md={6}><Form.Item name="fee" label="ค่าทำบัญชี/เดือน (บาท)"><InputNumber min={0} step={100} style={{ width: '100%' }} /></Form.Item></Col>
-        <Col xs={12} md={6}><Form.Item name="pay_by" label="ผู้ชำระภาษี"><Select options={[{ value: 'self', label: 'ลูกค้าชำระเอง' }, { value: 'office', label: 'สนง.ชำระให้' }]} /></Form.Item></Col>
-        <Col xs={12} md={6}><Form.Item name="fy_end" label="วันสิ้นรอบบัญชี"><DatePicker format="D MMMM" picker="date" style={{ width: '100%' }} allowClear={false} /></Form.Item></Col>
-        <Col xs={12} md={6}><Form.Item name="wht3" label="ลูกค้าหัก ณ ที่จ่าย 3%" valuePropName="checked"><Switch /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="owner_id" label="ผู้รับผิดชอบ"><Select allowClear options={meta?.users.map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="auditor_id" label="ผู้สอบบัญชี"><Select allowClear placeholder="ไม่มี" options={meta?.auditors.filter((a) => a.active || a.id === initial?.auditor_id).map((a) => ({ value: a.id, label: a.name }))} /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="group_id" label={fy ? `รอบปิดงบ (งบปี ${fy + 543})` : 'รอบปิดงบ'}><Select options={[{ value: '', label: 'ยังไม่เลือก' }, ...(groups.data?.groups ?? []).map((g) => ({ value: g.id, label: g.name }))]} /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="fee" label="ค่าบริการทำบัญชี/เดือน (บาท)"><InputNumber min={0} step={100} style={{ width: '100%' }} /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="wht3" label="ลูกค้าหัก ณ ที่จ่าย 3%" valuePropName="checked"><Switch checkedChildren="หัก" unCheckedChildren="ไม่หัก" /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="pay_by" label="ผู้ชำระภาษี"><Select options={[{ value: 'self', label: 'ลูกค้าชำระเอง' }, { value: 'office', label: 'สนง.ชำระให้' }]} /></Form.Item></Col>
+        <Col xs={12} md={4}><Form.Item name="fy_end" label="วันสิ้นรอบบัญชี"><DatePicker format="D MMMM" style={{ width: '100%' }} allowClear={false} /></Form.Item></Col>
         <Col xs={12} md={6}><Form.Item name="contact_name" label="ผู้ติดต่อ"><Input /></Form.Item></Col>
         <Col xs={12} md={6}><Form.Item name="contact_phone" label="โทรศัพท์"><Input inputMode="tel" /></Form.Item></Col>
         <Col xs={12} md={6}><Form.Item name="contact_email" label="อีเมล" rules={[{ type: 'email', message: 'อีเมลไม่ถูกต้อง' }]}><Input /></Form.Item></Col>
-        <Col xs={12} md={6}><Form.Item name="line_group" label="กลุ่ม LINE"><Input /></Form.Item></Col>
-        <Col xs={24} md={12}><Form.Item name="address" label="ที่อยู่"><Input.TextArea autoSize={{ minRows: 2 }} /></Form.Item></Col>
-        <Col xs={24} md={12}><Form.Item name="note" label="หมายเหตุ / Remark" extra="แสดงด้านบนของ Profile ให้ทุกคนเห็น"><Input.TextArea autoSize={{ minRows: 2 }} /></Form.Item></Col>
+        <Col xs={12} md={6}><Form.Item name="line_group" label="กลุ่ม LINE"><Input placeholder="ชื่อกลุ่ม LINE ของลูกค้า" /></Form.Item></Col>
+        <Col xs={24}><Form.Item name="address" label="ที่อยู่"><Input.TextArea autoSize={{ minRows: 2 }} /></Form.Item></Col>
       </Row>
-      <Space><Button type="primary" htmlType="submit" loading={saving}>บันทึก</Button><Button onClick={onCancel}>ยกเลิก</Button></Space>
+      <Space><Button type="primary" htmlType="submit" loading={saving}>{initial ? 'บันทึก' : 'สร้าง Profile'}</Button><Button onClick={onCancel}>ยกเลิก</Button></Space>
     </Form>
+  );
+}
+
+/* ---------- นำเข้าลูกค้าจาก Excel ---------- */
+const IMPORT_COLS: [string, string, string][] = [
+  ['prefix', 'ประเภท', 'บจก. / หจก. / บุคคล / อื่นๆ'], ['name', 'ชื่อบริษัท', 'จำเป็น'], ['tax_id', 'เลขผู้เสียภาษี', '13 หลัก'], ['branch', 'สาขา', ''],
+  ['firm', 'บ.บัญชี', 'ชื่อย่อ บ.บัญชี (ว่าง = บ.บัญชีแรก)'], ['owner', 'ผู้รับผิดชอบ', 'ชื่อผู้ใช้ในระบบ'], ['auditor', 'ผู้สอบบัญชี', 'ชื่อตามหน้าตั้งค่า'],
+  ['fee', 'ค่าทำบัญชีต่อเดือน', 'บาท'], ['wht3', 'หัก 3%', 'หัก / ไม่หัก'], ['pay_by', 'ผู้ชำระภาษี', 'ลูกค้า / สนง.'], ['fy_end', 'วันสิ้นรอบบัญชี', 'เช่น 12-31 หรือ 31/12'],
+  ['contact_name', 'ผู้ติดต่อ', ''], ['contact_phone', 'โทรศัพท์', ''], ['contact_email', 'อีเมล', ''], ['line_group', 'กลุ่ม LINE', ''], ['address', 'ที่อยู่', ''], ['note', 'หมายเหตุ', ''],
+];
+function normalizeFyEnd(v: string) {
+  const s = v.trim();
+  let m = s.match(/^(\d{1,2})[-/.](\d{1,2})$/);
+  if (m) { const a = Number(m[1]), b = Number(m[2]); const [mm, dd] = a > 12 ? [b, a] : s.includes('/') ? [b, a] : [a, b]; return `${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`; }
+  m = s.match(/^\d{4}-(\d{2})-(\d{2})$/);
+  if (m) return `${m[1]}-${m[2]}`;
+  return s;
+}
+function ImportModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
+  const meta = useMeta();
+  const [rows, setRows] = useState<Record<string, string>[] | null>(null);
+  const [check, setCheck] = useState<any | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { message } = App.useApp();
+  useEffect(() => { if (!open) { setRows(null); setCheck(null); } }, [open]);
+  const template = () => downloadCsv('flowdee-แบบฟอร์มนำเข้าลูกค้า.csv', [
+    IMPORT_COLS.map((c) => c[1]),
+    ['บจก.', 'ตัวอย่าง เทรดดิ้ง', '0105560000001', 'สนญ.', meta?.firms[0]?.short_name ?? '', meta?.users[0]?.name ?? '', meta?.auditors[0]?.name ?? '', 3500, 'หัก', 'สนง.', '12-31', 'คุณสมชาย', '081-234-5678', '', 'กลุ่ม LINE ตัวอย่าง', '', ''],
+  ]);
+  const pick = async (file: File) => {
+    setBusy(true); setCheck(null);
+    try {
+      const table = await readTable(file);
+      const head = table[0] ?? [];
+      const idx = IMPORT_COLS.map(([k, label]) => [k, head.findIndex((h) => h.replace(/\s/g, '') === label.replace(/\s/g, '') || h.toLowerCase() === k)] as const);
+      if (idx.find(([k]) => k === 'name')![1] < 0) throw new Error('ไม่พบคอลัมน์ "ชื่อบริษัท" ในแถวแรก ใช้แบบฟอร์มที่ดาวน์โหลดจากปุ่มด้านบน');
+      const data = table.slice(1).filter((r) => r.some((x) => x)).map((r) => {
+        const o: Record<string, string> = {};
+        for (const [k, i] of idx) if (i >= 0 && r[i]) o[k] = k === 'fy_end' ? normalizeFyEnd(r[i]) : r[i];
+        return o;
+      });
+      if (!data.length) throw new Error('ไม่พบข้อมูลในไฟล์');
+      setRows(data);
+      setCheck(await api.post('/work/clients/import', { rows: data, dryRun: true }));
+    } catch (e) { message.error(errMsg(e)); } finally { setBusy(false); }
+    return false;
+  };
+  const run = async () => {
+    setBusy(true);
+    try { const r = await api.post('/work/clients/import', { rows }); message.success(`นำเข้าแล้ว ${r.created} ราย`); onDone(); }
+    catch (e) { message.error(errMsg(e)); } finally { setBusy(false); }
+  };
+  const bad = check?.result.filter((r: any) => !r.ok) ?? [];
+  return (
+    <Modal open={open} onCancel={onClose} title="นำเข้าบริษัทลูกค้าจาก Excel" width={760} destroyOnClose
+      footer={<Space><Button onClick={onClose}>ยกเลิก</Button><Button type="primary" disabled={!check?.valid} loading={busy} onClick={run}>นำเข้า {check?.valid ?? 0} ราย</Button></Space>}>
+      <Space direction="vertical" style={{ width: '100%' }}>
+        <Typography.Paragraph style={{ marginBottom: 0 }}>1. ดาวน์โหลดแบบฟอร์ม กรอกข้อมูลลูกค้า 1 รายต่อ 1 แถว (เปิดใน Excel ได้ บันทึกเป็น .xlsx หรือ .csv)</Typography.Paragraph>
+        <Button icon={<DownloadOutlined />} onClick={template}>ดาวน์โหลดแบบฟอร์ม</Button>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>คอลัมน์: {IMPORT_COLS.map((c) => c[1] + (c[2] ? ` (${c[2]})` : '')).join(' · ')}</Typography.Text>
+        <Typography.Paragraph style={{ margin: '8px 0 0' }}>2. เลือกไฟล์ ระบบจะตรวจข้อมูลก่อน ยังไม่บันทึกจนกว่าจะกดนำเข้า</Typography.Paragraph>
+        <Upload accept=".xlsx,.csv" showUploadList={false} beforeUpload={pick}><Button icon={<UploadOutlined />} loading={busy}>เลือกไฟล์ .xlsx / .csv</Button></Upload>
+        {check && (
+          <>
+            <Alert type={bad.length ? 'warning' : 'success'} showIcon message={`พร้อมนำเข้า ${check.valid} ราย${bad.length ? ` · มีปัญหา ${bad.length} แถว (จะข้ามไป)` : ''}`} />
+            {bad.length > 0 && <Table size="small" rowKey="row" pagination={{ pageSize: 8, hideOnSinglePage: true }} dataSource={bad} columns={[
+              { title: 'แถว', dataIndex: 'row', width: 60 }, { title: 'ชื่อ', dataIndex: 'name' }, { title: 'ปัญหา', dataIndex: 'error', render: (v: string) => <Typography.Text type="danger">{v}</Typography.Text> },
+            ]} />}
+          </>
+        )}
+      </Space>
+    </Modal>
   );
 }
 
 export function Clients() {
   const meta = useMeta();
+  const [sp, setSp] = useSearchParams();
   const [showAll, setShowAll] = useState(false);
-  const { data, loading, reload } = useLoad<{ clients: ClientRow[]; limit: number }>(`/work/clients${showAll ? '?all=1' : ''}`);
+  const { data, loading, reload } = useLoad<{ clients: ClientRow[]; limit: number; period: string; fy: number }>(useFirmPath(`/work/clients${showAll ? '?all=1' : ''}`));
   const [q, setQ] = useState('');
   const [owner, setOwner] = useState<string | undefined>();
   const [adding, setAdding] = useState(false);
   const canWrite = useCanWrite();
   const nav = useNavigate();
-  const list = (data?.clients ?? []).filter((c) => (!q || `${c.name} ${c.tax_id ?? ''} ${c.contact_name ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!owner || c.owner_id === owner));
+  const importing = sp.get('import') === '1';
+  const list = (data?.clients ?? []).filter((c) => (!q || `${clientName(c)} ${c.tax_id ?? ''} ${c.contact_name ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!owner || c.owner_id === owner));
   const active = data?.clients.filter((c) => c.active).length ?? 0;
   return (
     <>
       <PageHead
-        title="บริษัทลูกค้า" sub={data ? `ใช้งาน ${active} / ${data.limit} ราย` : undefined}
+        title="บริษัทลูกค้า" sub={data ? `${list.length} ราย คลิกแถวเพื่อเปิด Profile · ใช้งาน ${active} / ${data.limit} ราย` : undefined}
         extra={<>
-          <Input.Search placeholder="ค้นหาชื่อ / เลขผู้เสียภาษี" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: 230 }} />
+          <Input.Search placeholder="ค้นหาชื่อหรือเลขนิติบุคคล" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: 230 }} />
           <Select placeholder="ผู้รับผิดชอบ" allowClear style={{ width: 150 }} value={owner} onChange={setOwner} options={meta?.users.map((u) => ({ value: u.id, label: u.name }))} />
           <Checkbox checked={showAll} onChange={(e) => setShowAll(e.target.checked)}>รวมที่เลิกจ้าง</Checkbox>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)} disabled={!canWrite}>เพิ่มลูกค้า</Button>
+          <Button icon={<ImportOutlined />} onClick={() => setSp({ import: '1' })} disabled={!canWrite}>นำเข้าจาก Excel</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)} disabled={!canWrite}>เพิ่มบริษัท</Button>
         </>}
       />
       <Card styles={{ body: { padding: 0 } }}>
         <Table
-          rowKey="id" loading={loading} dataSource={list} size="middle" scroll={{ x: 760 }} pagination={{ pageSize: 50, hideOnSinglePage: true }}
+          rowKey="id" loading={loading} dataSource={list} size="middle" scroll={{ x: 1000 }} pagination={{ pageSize: 50, hideOnSinglePage: true }}
           onRow={(c) => ({ onClick: () => nav(`/clients/${c.id}`), style: { cursor: 'pointer' } })}
+          locale={{ emptyText: <Empty description="ยังไม่มีบริษัทลูกค้า"><Space><Button onClick={() => setAdding(true)} disabled={!canWrite}>เพิ่มบริษัท</Button><Button onClick={() => setSp({ import: '1' })} disabled={!canWrite}>นำเข้าจาก Excel</Button></Space></Empty> }}
           columns={[
             { title: 'บริษัท', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name, 'th'), render: (_: unknown, c: ClientRow) => (
               <Space direction="vertical" size={0}>
@@ -215,53 +319,33 @@ export function Clients() {
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>{c.tax_id ?? 'ไม่มีเลขผู้เสียภาษี'}{c.active ? '' : ' · เลิกจ้างแล้ว'}</Typography.Text>
               </Space>
             ) },
+            { title: 'บ.บัญชี', key: 'firm', render: (_: unknown, c: ClientRow) => <Tag>{firmShort(meta, c.firm_id)}</Tag> },
             { title: 'ผู้รับผิดชอบ', key: 'owner', render: (_: unknown, c: ClientRow) => userName(meta, c.owner_id) },
             { title: 'ผู้สอบ', key: 'aud', render: (_: unknown, c: ClientRow) => meta?.auditors.find((a) => a.id === c.auditor_id)?.name ?? '–' },
-            { title: 'รอบบัญชี', dataIndex: 'fy_end', render: (v: string) => dayjs(`2000-${v}`).format('D MMM') },
-            { title: 'ค่าทำบัญชี', dataIndex: 'fee', align: 'right', render: (v: number) => baht(v) },
-            { title: 'เอกสารค้าง', dataIndex: 'missing', align: 'center', render: (v: number) => (v ? <Tag color="orange">{v}</Tag> : '') },
+            { title: 'รอบปิดงบ', key: 'grp', render: (_: unknown, c: ClientRow) => (c.group ? c.group.name : c.prefix === 'บุคคล' ? '–' : <Tag color="gold">ยังไม่เลือก</Tag>) },
+            { title: 'เอกสารค้าง', key: 'miss', render: (_: unknown, c: ClientRow) => (c.missing ? <Tag color="orange">ค้าง {c.missing} รายการ</Tag> : <Tag color="green">ครบ</Tag>) },
+            { title: data ? `ภาษี ${periodLabel(data.period)}` : 'ภาษี', key: 'mon', render: (_: unknown, c: ClientRow) => <MonthlyStatusTag s={c.monthly_status ?? 'รอเอกสาร'} /> },
+            { title: data ? `งบปี ${data.fy + 543}` : 'งบ', key: 'yr', render: (_: unknown, c: ClientRow) => (c.year?.done ? <Tag color="green">ยื่นครบแล้ว</Tag> : <Tag color="blue">คืบหน้า {c.year?.pct ?? 0}%</Tag>) },
           ]}
         />
       </Card>
-      <Modal open={adding} title="เพิ่มบริษัทลูกค้า" footer={null} onCancel={() => setAdding(false)} width={860} destroyOnClose>
+      <Modal open={adding} title="เพิ่มบริษัทลูกค้า" footer={null} onCancel={() => setAdding(false)} width={900} destroyOnClose>
         <ClientForm onCancel={() => setAdding(false)} onDone={(id) => { setAdding(false); reload(); nav(`/clients/${id}`); }} />
       </Modal>
+      <ImportModal open={importing} onClose={() => setSp({})} onDone={() => { setSp({}); reload(); }} />
     </>
   );
 }
 
 /* ====================== Profile ลูกค้า ====================== */
-function UploadButton({ refType, refId, onDone, label = 'อัปโหลด', withCat }: { refType: string; refId: string; onDone: () => void; label?: string; withCat?: boolean }) {
-  const [cat, setCat] = useState('เอกสารบริษัท');
-  const { message } = App.useApp();
-  const canWrite = useCanWrite();
-  return (
-    <Space.Compact>
-      {withCat && <Select value={cat} onChange={setCat} style={{ width: 160 }} options={FILE_CATS.map((c) => ({ value: c, label: c }))} />}
-      <Upload
-        multiple showUploadList={false} disabled={!canWrite}
-        customRequest={async ({ file, onSuccess, onError }) => {
-          const fd = new FormData();
-          fd.append('file', file as File); fd.append('ref_type', refType); fd.append('ref_id', refId);
-          if (withCat) fd.append('category', cat);
-          try { await api.upload('/app/files', fd); onSuccess?.({}); message.success(`อัปโหลด ${(file as File).name} แล้ว`); onDone(); }
-          catch (e) { onError?.(e as Error); message.error(errMsg(e)); }
-        }}
-      >
-        <Button icon={<UploadOutlined />} disabled={!canWrite}>{label}</Button>
-      </Upload>
-    </Space.Compact>
-  );
-}
-
-function FileLinks({ files, onDelete }: { files: any[]; onDelete?: (id: string) => void }) {
+function FileLinks({ files }: { files: any[] }) {
   const { message } = App.useApp();
   if (!files.length) return null;
   return (
     <Space wrap size={[8, 4]}>
       {files.map((f) => (
-        <Tag key={f.id} icon={<PaperClipOutlined />} style={{ cursor: 'pointer' }} closable={!!onDelete} onClose={(e) => { e.preventDefault(); onDelete?.(f.id); }}
-          onClick={() => (/^(image|application\/pdf)/.test(f.content_type) ? window.open(`/api/app/files/${f.id}?inline=1`, '_blank') : downloadFile(`/app/files/${f.id}`, f.name).catch((e) => message.error(errMsg(e))))}>
+        <Tag key={f.id} icon={<PaperClipOutlined />} style={{ cursor: 'pointer' }}
+          onClick={() => (/^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(f.content_type) ? window.open(`/api/app/files/${f.id}?inline=1`, '_blank') : downloadFile(`/app/files/${f.id}`, f.name).catch((e) => message.error(errMsg(e))))}>
           {f.name}
         </Tag>
       ))}
@@ -271,38 +355,106 @@ function FileLinks({ files, onDelete }: { files: any[]; onDelete?: (id: string) 
 
 function CommentBox({ clientId, onDone }: { clientId: string; onDone: () => void }) {
   const [body, setBody] = useState('');
-  const [follow, setFollow] = useState<dayjs.Dayjs | null>(null);
+  const [follow, setFollow] = useState(false);
+  const [fdate, setFdate] = useState<dayjs.Dayjs>(dayjs().add(3, 'day'));
   const [pending, setPending] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const { message } = App.useApp();
   const canWrite = useCanWrite();
   const send = async () => {
-    if (!body.trim()) return;
+    if (!body.trim()) { message.warning('พิมพ์ข้อความก่อน'); return; }
     setSaving(true);
     try {
-      const r = await api.post(`/work/clients/${clientId}/comments`, { body, follow_date: follow?.format('YYYY-MM-DD') });
+      const r = await api.post(`/work/clients/${clientId}/comments`, { body, follow_date: follow ? fdate.format('YYYY-MM-DD') : undefined });
       for (const f of pending) {
         const fd = new FormData();
         fd.append('file', f); fd.append('ref_type', 'comment'); fd.append('ref_id', r.id);
         await api.upload('/app/files', fd);
       }
-      setBody(''); setFollow(null); setPending([]); onDone();
+      setBody(''); setFollow(false); setPending([]); onDone();
     } catch (e) { message.error(errMsg(e)); } finally { setSaving(false); }
   };
   return (
     <Card size="small" style={{ marginBottom: 16 }}>
-      <Input.TextArea value={body} onChange={(e) => setBody(e.target.value)} placeholder="บันทึกการคุยกับลูกค้า เช่น โทรตามเอกสาร / ลูกค้าแจ้งเปลี่ยนกรรมการ" autoSize={{ minRows: 2, maxRows: 8 }} disabled={!canWrite} />
+      <Input.TextArea value={body} onChange={(e) => setBody(e.target.value)} placeholder="บันทึกการคุยกับลูกค้า เช่น โทรตามเอกสาร นัดหมาย ข้อตกลงเรื่องค่าบริการ" autoSize={{ minRows: 2, maxRows: 8 }} disabled={!canWrite} aria-label="ข้อความ" />
+      {pending.length > 0 && <Space wrap style={{ marginTop: 6 }}>{pending.map((f, i) => <Tag key={i} closable onClose={() => setPending((p) => p.filter((_, j) => j !== i))}>{f.name}</Tag>)}</Space>}
       <Space wrap style={{ marginTop: 8, justifyContent: 'space-between', width: '100%' }}>
         <Space wrap>
           <Upload multiple showUploadList={false} beforeUpload={(f) => { setPending((p) => [...p, f]); return false; }}>
-            <Button icon={<PaperClipOutlined />} disabled={!canWrite}>แนบไฟล์</Button>
+            <Button size="small" icon={<PaperClipOutlined />} disabled={!canWrite}>แนบไฟล์/รูป</Button>
           </Upload>
-          <DatePicker value={follow} onChange={setFollow} placeholder="ติดตามวันที่" format="D MMM BBBB" disabled={!canWrite} />
-          {pending.map((f, i) => <Tag key={i} closable onClose={() => setPending((p) => p.filter((_, j) => j !== i))}>{f.name}</Tag>)}
+          <Button size="small" type={follow ? 'primary' : 'default'} ghost={follow} onClick={() => setFollow(!follow)} disabled={!canWrite} aria-pressed={follow}>ติดตาม</Button>
+          {follow && <DatePicker size="small" value={fdate} onChange={(d) => d && setFdate(d)} format="D MMM BBBB" allowClear={false} aria-label="วันที่แจ้งเตือนติดตาม" />}
         </Space>
-        <Button type="primary" icon={<SendOutlined />} onClick={send} loading={saving} disabled={!body.trim() || !canWrite}>บันทึก</Button>
+        <Button type="primary" size="small" icon={<SendOutlined />} onClick={send} loading={saving} disabled={!canWrite}>บันทึก</Button>
       </Space>
     </Card>
+  );
+}
+
+/** Note / Remark บันทึกให้อัตโนมัติเมื่อหยุดพิมพ์ */
+function NoteBox({ client, onSaved }: { client: ClientRow; onSaved: () => void }) {
+  const [v, setV] = useState(client.note ?? '');
+  const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const canWrite = useCanWrite();
+  const { message } = App.useApp();
+  useEffect(() => { setV(client.note ?? ''); }, [client.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const change = (s: string) => {
+    setV(s);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      setState('saving');
+      try { await api.patch(`/work/clients/${client.id}`, { note: s }); setState('saved'); onSaved(); } catch (e) { setState('idle'); message.error(errMsg(e)); }
+    }, 800);
+  };
+  return (
+    <>
+      <Input.TextArea value={v} onChange={(e) => change(e.target.value)} disabled={!canWrite} autoSize={{ minRows: 3, maxRows: 10 }} placeholder="ข้อมูลที่ทุกคนควรรู้เกี่ยวกับลูกค้ารายนี้" aria-label="Note / Remark" />
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>{state === 'saving' ? 'กำลังบันทึก…' : state === 'saved' ? 'บันทึกแล้ว' : 'บันทึกให้อัตโนมัติเมื่อพิมพ์'}</Typography.Text>
+    </>
+  );
+}
+
+function FilesPanel({ client, files, onChange }: { client: ClientRow; files: any[]; onChange: () => void }) {
+  const meta = useMeta();
+  const { me } = useAuth();
+  const manager = useManager();
+  const canWrite = useCanWrite();
+  const { message, modal } = App.useApp();
+  const [cat, setCat] = useState('ภาษีมูลค่าเพิ่ม');
+  const [period, setPeriod] = useState<string>(meta?.defaultPeriod ?? '');
+  const [filter, setFilter] = useState<string | undefined>();
+  const periods = (() => { const base = dayjs((meta?.defaultPeriod ?? dayjs().format('YYYY-MM')) + '-01'); return Array.from({ length: 13 }, (_, i) => base.subtract(i, 'month').format('YYYY-MM')); })();
+  const list = files.filter((f) => !filter || f.category === filter);
+  const del = (fid: string) => modal.confirm({ title: 'ลบไฟล์นี้?', okType: 'danger', okText: 'ลบ', cancelText: 'ยกเลิก', onOk: async () => { try { await api.del(`/app/files/${fid}`); onChange(); } catch (e) { message.error(errMsg(e)); } } });
+  return (
+    <>
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Select value={cat} onChange={setCat} style={{ width: 170 }} options={FILE_CATS.map((c) => ({ value: c, label: c }))} aria-label="หมวดเอกสาร" />
+        <Select value={period} onChange={setPeriod} style={{ width: 150 }} aria-label="งวด" options={[...periods.map((p) => ({ value: p, label: periodLabel(p) })), { value: '', label: 'ไม่ระบุงวด' }]} />
+        <Upload multiple showUploadList={false} disabled={!canWrite}
+          customRequest={async ({ file, onSuccess, onError }) => {
+            const fd = new FormData();
+            fd.append('file', file as File); fd.append('ref_type', 'client'); fd.append('ref_id', client.id); fd.append('category', cat);
+            if (period) fd.append('period', period);
+            try { await api.upload('/app/files', fd); onSuccess?.({}); message.success(`อัปโหลด ${(file as File).name} แล้ว`); onChange(); }
+            catch (e) { onError?.(e as Error); message.error(errMsg(e)); }
+          }}>
+          <Button type="primary" icon={<UploadOutlined />} disabled={!canWrite}>อัปโหลดเข้า Profile</Button>
+        </Upload>
+        <Select placeholder="ทุกหมวด" allowClear value={filter} onChange={setFilter} style={{ width: 160 }} options={FILE_CATS.map((c) => ({ value: c, label: c }))} aria-label="กรองหมวด" />
+      </Space>
+      <Table size="small" rowKey="id" dataSource={list} pagination={{ pageSize: 30, hideOnSinglePage: true }} locale={{ emptyText: 'ยังไม่มีไฟล์ในหมวดนี้' }} scroll={{ x: 640 }} columns={[
+        { title: 'ไฟล์', dataIndex: 'name', render: (_: unknown, f: any) => <FileLinks files={[f]} /> },
+        { title: 'หมวด', dataIndex: 'category', render: (v: string) => v && <Tag>{v}</Tag> },
+        { title: 'งวด', dataIndex: 'period', render: (v: string) => (v ? periodLabel(v) : '–') },
+        { title: 'ขนาด', dataIndex: 'size', render: fbytes, responsive: ['md'] },
+        { title: 'โดย', dataIndex: 'uploaded_by', responsive: ['lg'] },
+        { title: 'วันที่', dataIndex: 'created_at', render: fdatetime },
+        { title: '', key: 'x', width: 44, render: (_: unknown, f: any) => (manager || f.uploaded_by === me?.user.email) && canWrite && <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => del(f.id)} aria-label="ลบ" /> },
+      ]} />
+    </>
   );
 }
 
@@ -311,126 +463,146 @@ export function ClientProfile() {
   const meta = useMeta();
   const { data, loading, reload } = useLoad<any>(`/work/clients/${id}`);
   const [editing, setEditing] = useState(false);
-  const { message, modal } = App.useApp();
+  const [tab, setTab] = useState('hist');
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const [mEdit, setMEdit] = useState<any | null>(null);
+  const { message } = App.useApp();
   const canWrite = useCanWrite();
   const manager = useManager();
-  const { me } = useAuth();
   const nav = useNavigate();
-  const m4 = useModule('M4'), m3 = useModule('M3'), m5 = useModule('M5');
+  const m3 = useModule('M3'), m4 = useModule('M4'), m5 = useModule('M5');
   if (!data) return <Card loading={loading} />;
   const c: ClientRow = data.client;
-  const delFile = (fid: string) => modal.confirm({ title: 'ลบไฟล์นี้?', okType: 'danger', okText: 'ลบ', cancelText: 'ยกเลิก', onOk: async () => { try { await api.del(`/app/files/${fid}`); reload(); } catch (e) { message.error(errMsg(e)); } } });
-  const toggleFollow = async (cm: any) => { await api.patch(`/work/comments/${cm.id}`, { follow_done: !cm.follow_done }); reload(); };
+  const y = data.yearly;
+  const today = meta?.today ?? '';
+  const toggleFollow = async (cm: any) => { try { await api.patch(`/work/comments/${cm.id}`, { follow_done: !cm.follow_done }); reload(); } catch (e) { message.error(errMsg(e)); } };
   const toggleActive = async () => { try { await api.patch(`/work/clients/${c.id}`, { active: !c.active }); reload(); } catch (e) { message.error(errMsg(e)); } };
+  const setGroup = async (g: string) => { try { await api.put(`/work/yearly/${c.id}/${data.fy}`, { group_id: g || null }); reload(); } catch (e) { message.error(errMsg(e)); } };
+  const openMissing = data.missing.filter((m: any) => !m.done);
+  const follows = data.comments.filter((cm: any) => cm.follow_date && !cm.follow_done);
 
-  const info = (
-    <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} bordered>
-      <Descriptions.Item label="เลขผู้เสียภาษี">{c.tax_id ?? '–'}{c.branch ? ` (${c.branch})` : ''}</Descriptions.Item>
-      <Descriptions.Item label="บ.บัญชีที่ดูแล">{meta?.firms.find((f) => f.id === c.firm_id)?.name ?? '–'}</Descriptions.Item>
-      <Descriptions.Item label="ผู้รับผิดชอบ">{userName(meta, c.owner_id)}</Descriptions.Item>
-      <Descriptions.Item label="ผู้สอบบัญชี">{meta?.auditors.find((a) => a.id === c.auditor_id)?.name ?? '–'}</Descriptions.Item>
-      <Descriptions.Item label="วันสิ้นรอบบัญชี">{dayjs(`2000-${c.fy_end}`).format('D MMMM')}</Descriptions.Item>
-      <Descriptions.Item label="ค่าทำบัญชี">{baht(c.fee)} บาท/เดือน{c.wht3 ? ' · หัก 3%' : ''}</Descriptions.Item>
-      <Descriptions.Item label="ผู้ชำระภาษี">{c.pay_by === 'office' ? 'สนง.ชำระให้' : 'ลูกค้าชำระเอง'}</Descriptions.Item>
-      <Descriptions.Item label="ผู้ติดต่อ">{[c.contact_name, c.contact_phone].filter(Boolean).join(' · ') || '–'}</Descriptions.Item>
-      <Descriptions.Item label="อีเมล / LINE">{[c.contact_email, c.line_group].filter(Boolean).join(' · ') || '–'}</Descriptions.Item>
-      <Descriptions.Item label="ที่อยู่" span={3}>{c.address ?? '–'}</Descriptions.Item>
-    </Descriptions>
+  const facts = (
+    <Card style={{ marginBottom: 16 }}>
+      <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }}>
+        <Descriptions.Item label="อยู่ภายใต้ บ.บัญชี">{meta?.firms.find((f) => f.id === c.firm_id)?.name ?? '–'}</Descriptions.Item>
+        <Descriptions.Item label="ผู้รับผิดชอบ / ผู้ปิดงบ">{userName(meta, c.owner_id)} / {userName(meta, y.closer_id)}</Descriptions.Item>
+        <Descriptions.Item label="ผู้สอบบัญชี">{meta?.auditors.find((a) => a.id === c.auditor_id)?.name ?? '–'}</Descriptions.Item>
+        <Descriptions.Item label={`รอบปิดงบ ${data.fy + 543}`}>
+          {m5 ? <Select size="small" style={{ width: 150 }} value={y.group_id ?? ''} disabled={!canWrite} onChange={setGroup} aria-label="รอบปิดงบ" status={!y.group_id && c.prefix !== 'บุคคล' ? 'warning' : undefined}
+            options={[{ value: '', label: 'ยังไม่เลือก' }, ...data.groups.map((g: any) => ({ value: g.id, label: g.name }))]} /> : (y.group?.name ?? '–')}
+        </Descriptions.Item>
+        <Descriptions.Item label="ค่าบริการทำบัญชี">{baht(c.fee)} บาท/เดือน{c.wht3 ? ' (หัก 3%)' : ''}</Descriptions.Item>
+        <Descriptions.Item label="ผู้ชำระภาษี">{c.pay_by === 'office' ? 'สนง.ชำระให้' : 'ลูกค้าชำระเอง'}</Descriptions.Item>
+        <Descriptions.Item label="ผู้ติดต่อ">{[c.contact_name, c.contact_phone, c.contact_email].filter(Boolean).join(' · ') || '–'}</Descriptions.Item>
+        <Descriptions.Item label="กลุ่ม LINE">{c.line_group || 'ยังไม่ผูก'}</Descriptions.Item>
+        <Descriptions.Item label="รอบบัญชี">สิ้นสุด {dayjs(`2000-${c.fy_end}`).format('D MMMM')}</Descriptions.Item>
+        <Descriptions.Item label={`ความคืบหน้างบปี ${data.fy + 543}`}>{y.done ? <Tag color="green">ยื่นครบแล้ว</Tag> : `${y.progress.pct}%`}</Descriptions.Item>
+        {c.address && <Descriptions.Item label="ที่อยู่" span={2}>{c.address}</Descriptions.Item>}
+      </Descriptions>
+    </Card>
   );
 
-  const history = (
-    <>
-      <CommentBox clientId={c.id} onDone={reload} />
-      {data.comments.length ? (
-        <Timeline items={data.comments.map((cm: any) => ({
-          color: cm.follow_date && !cm.follow_done ? (cm.follow_date < (meta?.today ?? '') ? 'red' : 'gold') : 'green',
-          children: (
-            <div>
-              <Space wrap size={6}>
-                <Typography.Text strong>{cm.author}</Typography.Text>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>{fdatetime(cm.created_at)}</Typography.Text>
-                {cm.follow_date && (
-                  <Tag color={cm.follow_done ? 'green' : cm.follow_date < (meta?.today ?? '') ? 'red' : 'gold'} style={{ cursor: canWrite ? 'pointer' : undefined }} onClick={() => canWrite && toggleFollow(cm)}>
-                    {cm.follow_done ? <><CheckOutlined /> ติดตามแล้ว</> : `ติดตาม ${fdate(cm.follow_date)} · กดเมื่อเสร็จ`}
-                  </Tag>
-                )}
-              </Space>
-              <div style={{ whiteSpace: 'pre-wrap', margin: '4px 0' }}>{cm.body}</div>
-              <FileLinks files={cm.files} />
-            </div>
-          ),
-        }))} />
-      ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="ยังไม่มีประวัติ" />}
-    </>
+  const hist = (
+    <Row gutter={[24, 16]}>
+      <Col xs={24} lg={15}>
+        <Typography.Title level={5}>ประวัติการคุย</Typography.Title>
+        <CommentBox clientId={c.id} onDone={reload} />
+        {data.comments.length ? (
+          <Timeline items={data.comments.map((cm: any) => ({
+            color: cm.follow_date && !cm.follow_done ? (cm.follow_date < today ? 'red' : 'gold') : 'green',
+            children: (
+              <div>
+                <Space wrap size={6}>
+                  <Typography.Text strong>{cm.author}</Typography.Text>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>{fdatetime(cm.created_at)} น.</Typography.Text>
+                  {cm.follow_date && (cm.follow_done
+                    ? <Tag color="green" icon={<CheckOutlined />}>ติดตามแล้ว</Tag>
+                    : <><Tag color={cm.follow_date < today ? 'red' : 'gold'}>ติดตาม {thDate(cm.follow_date)}</Tag>{canWrite && <Button size="small" onClick={() => toggleFollow(cm)}>เสร็จแล้ว</Button>}</>)}
+                </Space>
+                <div style={{ whiteSpace: 'pre-wrap', margin: '4px 0' }}>{cm.body}</div>
+                <FileLinks files={cm.files} />
+              </div>
+            ),
+          }))} />
+        ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="ยังไม่มีประวัติการคุย" />}
+      </Col>
+      <Col xs={24} lg={9}>
+        <Typography.Title level={5}>Note / Remark</Typography.Title>
+        <NoteBox client={c} onSaved={() => {}} />
+        <Typography.Title level={5} style={{ marginTop: 20 }}>รายการติดตาม</Typography.Title>
+        <List size="small" bordered dataSource={follows} locale={{ emptyText: 'ไม่มีรายการติดตาม' }} renderItem={(cm: any) => (
+          <List.Item extra={<Tag color={cm.follow_date < today ? 'red' : 'gold'}>{thDate(cm.follow_date)}</Tag>}>
+            <List.Item.Meta title={cm.body.slice(0, 60)} description={cm.author} />
+          </List.Item>
+        )} />
+      </Col>
+    </Row>
   );
 
-  const fileTab = (
+  const missingTab = (
     <>
-      <Space style={{ marginBottom: 12 }}><UploadButton refType="client" refId={c.id} onDone={reload} withCat label="อัปโหลดเข้า Profile" /></Space>
-      <Table size="small" rowKey="id" dataSource={data.files} pagination={false} locale={{ emptyText: 'ยังไม่มีไฟล์' }} columns={[
-        { title: 'ไฟล์', dataIndex: 'name', render: (_: unknown, f: any) => <FileLinks files={[f]} /> },
-        { title: 'หมวด', dataIndex: 'category', render: (v: string) => v && <Tag>{v}</Tag> },
-        { title: 'ขนาด', dataIndex: 'size', render: fbytes },
-        { title: 'โดย', dataIndex: 'uploaded_by', responsive: ['md'] },
-        { title: 'วันที่', dataIndex: 'created_at', render: fdatetime },
-        { title: '', key: 'x', render: (_: unknown, f: any) => (manager || f.uploaded_by === me?.user.email) && canWrite && <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => delFile(f.id)} aria-label="ลบ" /> },
-      ]} />
+      <Space style={{ marginBottom: 12 }} wrap>
+        <Button icon={<CopyOutlined />} onClick={() => (openMissing.length ? copyText(missingMessage(c, openMissing)) : message.info('ไม่มีเอกสารค้าง'))}>คัดลอกข้อความทวงเอกสาร</Button>
+      </Space>
+      <MissingTable rows={data.missing} onChange={reload} hideClient clientId={c.id} />
     </>
   );
 
   const monthlyTab = (
-    <Table size="small" rowKey="period" dataSource={data.monthly} pagination={false} locale={{ emptyText: 'ยังไม่มีข้อมูลภาษีรายเดือน' }} scroll={{ x: 640 }} columns={[
-      { title: 'งวด', dataIndex: 'period', render: periodLabel },
-      { title: 'สถานะ', dataIndex: 'status', render: (v: string) => <MonthlyStatusTag s={v} /> },
+    <Table size="small" rowKey="period" dataSource={data.monthly} pagination={false} locale={{ emptyText: 'ยังไม่มีข้อมูลภาษีรายเดือน (เริ่มกรอกได้ที่หน้างานประจำเดือน)' }} scroll={{ x: 980 }} columns={[
+      { title: 'เดือนภาษี', dataIndex: 'period', render: periodLabel },
       { title: 'เอกสาร', dataIndex: 'docs' },
-      { title: 'ยอดภาษี', key: 'tax', align: 'right', render: (_: unknown, r: any) => baht(r.calc.tax) },
-      { title: 'ยอดโอน', key: 'tr', align: 'right', render: (_: unknown, r: any) => baht(r.calc.transfer) },
-      { title: 'ค่าทำบัญชี', dataIndex: 'fee_paid', render: (v: number) => (v ? <Tag color="green">รับแล้ว</Tag> : <Tag>ยังไม่รับ</Tag>) },
+      { title: 'หัก ณ ที่จ่าย', key: 'w', align: 'right', render: (_: unknown, r: any) => baht(r.calc.wht) },
+      { title: 'ภ.พ.30', key: 'v', align: 'right', render: (_: unknown, r: any) => baht(r.calc.vat) },
+      { title: 'ภ.พ.36/ภ.ธ.40', key: 'o', align: 'right', render: (_: unknown, r: any) => baht(r.calc.other) },
+      { title: 'ปกส./กยศ./กองทุนฯ', key: 'e', align: 'right', render: (_: unknown, r: any) => baht(r.calc.emp) },
+      { title: 'ยอดโอนให้สำนักงาน', key: 'tr', align: 'right', render: (_: unknown, r: any) => baht(r.calc.transfer) },
+      { title: 'สถานะงาน', dataIndex: 'status', render: (v: string) => <MonthlyStatusTag s={v} /> },
+      { title: 'ค่าบริการ', dataIndex: 'fee_paid', render: (v: number) => (v ? <Tag color="green">ชำระแล้ว</Tag> : <Tag color="orange">ค้างชำระ</Tag>) },
+      { title: '', key: 'd', render: (_: unknown, r: any) => <Button size="small" onClick={() => setMEdit({ client: c, m: r, calc: r.calc })}>รายละเอียด</Button> },
     ]} />
   );
 
-  const y = data.yearly;
-  const yearlyTab = y ? (
-    <Space direction="vertical" style={{ width: '100%' }}>
-      <Space wrap><Typography.Text>ปิดงบปี {data.fy + 543}</Typography.Text><Progress percent={y.progress.pct} style={{ width: 220 }} size="small" />{y.group && <Tag color="blue">{y.group.name}</Tag>}<Button size="small" onClick={() => nav(`/yearly?client=${c.id}`)}>เปิดในหน้าปิดงบ</Button></Space>
-      {Y_GROUPS.map((g, gi) => (
-        <div key={gi}><Typography.Text type="secondary" style={{ fontSize: 12 }}>{g[1]}</Typography.Text>
-          <div><Space wrap size={[4, 4]}>{g[2].map((s, si) => <StepTag key={si} label={s} v={y.steps[`${gi}-${si}`] ?? ''} />)}</Space></div>
-        </div>
-      ))}
+  const yearlyTab = (
+    <Space direction="vertical" style={{ width: '100%' }} size="middle">
+      <Row gutter={[8, 8]}>
+        {FORMS.map((f, i) => (
+          <Col xs={12} md={8} xl={4} key={f.key}><Card size="small" title={f.name}><FormCell f={y.forms[i]} today={today} /></Card></Col>
+        ))}
+      </Row>
+      <StepsEditor clientId={c.id} fy={data.fy} steps={y.steps} onSaved={() => reload()} />
     </Space>
-  ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`ยังไม่เริ่มปิดงบปี ${data.fy + 543}`}><Button onClick={() => nav(`/yearly?client=${c.id}`)}>ไปหน้าปิดงบ</Button></Empty>;
+  );
 
-  const openMissing = data.missing.filter((m: any) => !m.done);
   return (
     <>
+      <div><Button type="link" style={{ paddingInline: 0 }} onClick={() => nav('/clients')}>← บริษัทลูกค้าทั้งหมด</Button></div>
       <PageHead
         title={clientName(c)}
-        sub={<Space size={6} wrap>{!c.active && <Tag color="red">เลิกจ้างแล้ว</Tag>}{openMissing.length > 0 && <Tag color="orange">เอกสารค้าง {openMissing.length}</Tag>}<span>{c.tax_id}</span></Space>}
+        sub={<Space size={6} wrap>{!c.active && <Tag color="red">เลิกจ้างแล้ว</Tag>}<span>เลขนิติบุคคล {c.tax_id ?? '–'}{c.branch ? ` (${c.branch})` : ''}</span></Space>}
         extra={<>
-          <Button onClick={() => nav('/clients')}>รายชื่อลูกค้า</Button>
-          {m3 && <Button onClick={() => nav(`/intake?client=${c.id}&new=1`)} disabled={!canWrite}>รับเอกสาร</Button>}
-          <Button icon={<EditOutlined />} onClick={() => setEditing(true)} disabled={!canWrite}>แก้ไข</Button>
+          <Button icon={<EditOutlined />} onClick={() => setEditing(true)} disabled={!canWrite}>แก้ไขข้อมูล</Button>
+          {manager && <Button danger={!!c.active} onClick={toggleActive} disabled={!canWrite}>{c.active ? 'เลิกจ้าง' : 'กลับมาใช้งาน'}</Button>}
         </>}
       />
-      {c.note && <Card size="small" style={{ marginBottom: 16, background: '#fffbeb', borderColor: '#fcd34d' }}><Typography.Text strong>หมายเหตุ: </Typography.Text><span style={{ whiteSpace: 'pre-wrap' }}>{c.note}</span></Card>}
+      {facts}
       <Card>
-        <Tabs
-          defaultActiveKey="history"
-          items={[
-            { key: 'history', label: `ประวัติลูกค้า (${data.comments.length})`, children: history },
-            { key: 'info', label: 'ข้อมูลบริษัท', children: <>{info}{manager && <Button style={{ marginTop: 12 }} danger={!!c.active} onClick={toggleActive} disabled={!canWrite}>{c.active ? 'เลิกจ้าง (ซ่อนจากตาราง)' : 'กลับมาใช้งาน'}</Button>}</> },
-            { key: 'files', label: `เอกสาร (${data.files.length})`, children: fileTab },
-            ...(m3 ? [{ key: 'receipts', label: `รับ-ส่งเอกสาร (${data.receipts.length})`, children: <ReceiptTable rows={data.receipts} hideClient /> },
-              { key: 'missing', label: `เอกสารค้าง (${openMissing.length})`, children: <MissingTable rows={data.missing} onChange={reload} hideClient clientId={c.id} /> }] : []),
-            ...(m4 ? [{ key: 'monthly', label: 'ภาษีรายเดือน', children: monthlyTab }] : []),
-            ...(m5 ? [{ key: 'yearly', label: 'ปิดงบ', children: yearlyTab }] : []),
-          ]}
-        />
+        <Tabs activeKey={tab} onChange={setTab} items={[
+          { key: 'hist', label: 'ประวัติลูกค้า', children: hist },
+          { key: 'files', label: `ไฟล์เอกสาร (${data.files.length})`, children: <FilesPanel client={c} files={data.files} onChange={reload} /> },
+          ...(m3 ? [
+            { key: 'intake', label: `รับ-ส่งเอกสาร (${data.receipts.length})`, children: <><Button type="primary" icon={<PlusOutlined />} style={{ marginBottom: 12 }} disabled={!canWrite} onClick={() => setReceiptOpen(true)}>บันทึกใบรับ-ส่งเอกสาร</Button><ReceiptTable rows={data.receipts} client={c} /></> },
+            { key: 'missing', label: `เอกสารค้าง${openMissing.length ? ` (${openMissing.length})` : ''}`, children: missingTab },
+          ] : []),
+          ...(m4 ? [{ key: 'monthly', label: 'งานรายเดือน', children: monthlyTab }] : []),
+          ...(m5 ? [{ key: 'yearly', label: `ปิดงบปี ${data.fy + 543}`, children: yearlyTab }] : []),
+        ]} />
       </Card>
-      <Modal open={editing} title={`แก้ไข ${clientName(c)}`} footer={null} onCancel={() => setEditing(false)} width={860} destroyOnClose>
-        <ClientForm initial={c} onCancel={() => setEditing(false)} onDone={() => { setEditing(false); reload(); }} />
+      <Modal open={editing} title="แก้ไขข้อมูลบริษัท" footer={null} onCancel={() => setEditing(false)} width={900} destroyOnClose>
+        <ClientForm initial={c} groupId={y.group_id} onCancel={() => setEditing(false)} onDone={() => { setEditing(false); reload(); }} />
       </Modal>
+      {m3 && <ReceiptModal open={receiptOpen} onClose={() => setReceiptOpen(false)} clients={[c]} clientId={c.id} onDone={(no) => { setReceiptOpen(false); message.success(`บันทึกแล้ว เลขที่ ${no}`); reload(); }} />}
+      <MonthlyDrawer row={mEdit} period={mEdit?.m.period ?? ''} onClose={() => setMEdit(null)} onSaved={() => { setMEdit(null); reload(); }} />
     </>
   );
 }
@@ -442,38 +614,38 @@ export function MissingTable({ rows, onChange, hideClient, clientId, clients }: 
   const [adding, setAdding] = useState(false);
   const { message } = App.useApp();
   const canWrite = useCanWrite();
+  const nav = useNavigate();
   const name = (id: string) => { const c = clients?.find((x) => x.id === id); return c ? clientName(c) : ''; };
   const add = async (v: any) => {
     try {
       await api.post('/work/missing', { ...v, client_id: clientId ?? v.client_id, period: v.period?.format('YYYY-MM'), due_date: v.due_date?.format('YYYY-MM-DD') });
-      form.resetFields(); setAdding(false); onChange();
+      setAdding(false); onChange();
     } catch (e) { message.error(errMsg(e)); }
   };
-  const toggle = async (m: any) => { await api.patch(`/work/missing/${m.id}`, { done: !m.done }); onChange(); };
-  const del = async (m: any) => { await api.del(`/work/missing/${m.id}`); onChange(); };
+  const toggle = async (m: any) => { try { await api.patch(`/work/missing/${m.id}`, { done: !m.done }); onChange(); } catch (e) { message.error(errMsg(e)); } };
+  const del = async (m: any) => { try { await api.del(`/work/missing/${m.id}`); onChange(); } catch (e) { message.error(errMsg(e)); } };
   return (
     <>
-      <Space style={{ marginBottom: 12 }}><Button icon={<PlusOutlined />} onClick={() => setAdding(true)} disabled={!canWrite}>บันทึกเอกสารที่ยังไม่ได้รับ</Button></Space>
-      <Table size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'ไม่มีเอกสารค้าง' }} scroll={{ x: 640 }}
-        rowClassName={(m) => (m.done ? 'fd-done' : '')}
+      <Space style={{ marginBottom: 12 }}><Button icon={<PlusOutlined />} onClick={() => setAdding(true)} disabled={!canWrite}>เพิ่มรายการที่ขาด</Button></Space>
+      <Table size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'ไม่มีเอกสารค้าง' }} scroll={{ x: 680 }}
         columns={[
-          { title: '', key: 'ok', width: 44, render: (_: unknown, m: any) => <Checkbox checked={!!m.done} onChange={() => toggle(m)} disabled={!canWrite} aria-label="ได้รับแล้ว" /> },
-          ...(hideClient ? [] : [{ title: 'บริษัท', key: 'c', render: (_: unknown, m: any) => name(m.client_id) }]),
-          { title: 'รายการ', dataIndex: 'item', render: (v: string, m: any) => <span style={{ textDecoration: m.done ? 'line-through' : undefined }}>{v}</span> },
+          { title: 'ได้รับแล้ว', key: 'ok', width: 80, align: 'center', render: (_: unknown, m: any) => <Checkbox checked={!!m.done} onChange={() => toggle(m)} disabled={!canWrite} aria-label="ได้รับแล้ว" /> },
+          ...(hideClient ? [] : [{ title: 'บริษัท', key: 'c', render: (_: unknown, m: any) => <Typography.Link onClick={() => nav(`/clients/${m.client_id}`)}>{name(m.client_id)}</Typography.Link> }]),
+          { title: 'รายการ', dataIndex: 'item', render: (v: string, m: any) => <span style={{ textDecoration: m.done ? 'line-through' : undefined, opacity: m.done ? 0.6 : 1 }}>{v}</span> },
           { title: 'งวด', dataIndex: 'period', render: (v: string) => (v ? periodLabel(v) : '–') },
-          { title: 'ต้องได้รับภายใน', dataIndex: 'due_date', render: (v: string, m: any) => (v ? <Tag color={m.done ? 'default' : v < (meta?.today ?? '') ? 'red' : 'gold'}>{fdate(v)}</Tag> : '–') },
+          { title: 'กำหนดส่ง', dataIndex: 'due_date', render: (v: string, m: any) => (v ? <Tag color={m.done ? 'default' : v < (meta?.today ?? '') ? 'red' : 'gold'}>{thDate(v)}</Tag> : '–') },
           { title: 'อ้างอิง', dataIndex: 'ref', responsive: ['md'] },
           { title: 'บันทึกโดย', dataIndex: 'created_by', responsive: ['lg'] },
           { title: '', key: 'x', width: 44, render: (_: unknown, m: any) => canWrite && <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => del(m)} aria-label="ลบ" /> },
         ]} />
-      <Modal open={adding} title="เอกสารที่ยังไม่ได้รับ" onCancel={() => setAdding(false)} onOk={() => form.submit()} okText="บันทึก" cancelText="ยกเลิก" destroyOnClose>
-        <Form form={form} layout="vertical" onFinish={add} initialValues={{ period: dayjs(meta?.defaultPeriod + '-01') }}>
+      <Modal open={adding} title="เพิ่มรายการเอกสารที่ขาด" onCancel={() => setAdding(false)} onOk={() => form.submit()} okText="เพิ่มรายการ" cancelText="ยกเลิก" destroyOnClose>
+        <Form form={form} layout="vertical" onFinish={add} preserve={false} initialValues={{ period: dayjs((meta?.defaultPeriod ?? dayjs().format('YYYY-MM')) + '-01'), due_date: dayjs(meta?.today).add(7, 'day') }}>
           {!clientId && <Form.Item name="client_id" label="บริษัท" rules={[{ required: true, message: 'เลือกบริษัท' }]}><Select showSearch optionFilterProp="label" options={clients?.filter((c) => c.active).map((c) => ({ value: c.id, label: clientName(c) }))} /></Form.Item>}
-          <Form.Item name="item" label="รายการเอกสาร" rules={[{ required: true, message: 'กรอกรายการ' }]}><Input placeholder="เช่น ใบกำกับภาษีซื้อ ร้าน ก. เดือน พ.ย." /></Form.Item>
+          <Form.Item name="item" label="รายการเอกสาร" rules={[{ required: true, message: 'กรอกรายการ' }]}><Input placeholder="เช่น ใบกำกับภาษีซื้อ ร้าน ก." /></Form.Item>
           <Space wrap>
             <Form.Item name="period" label="งวด"><DatePicker picker="month" format="MMM BBBB" /></Form.Item>
-            <Form.Item name="due_date" label="ต้องได้รับภายใน"><DatePicker format="D MMM BBBB" /></Form.Item>
-            <Form.Item name="ref" label="อ้างอิง"><Input placeholder="เลขที่ใบรับ" /></Form.Item>
+            <Form.Item name="due_date" label="กำหนดส่ง"><DatePicker format="D MMM BBBB" /></Form.Item>
+            <Form.Item name="ref" label="อ้างอิง (ถ้ามี)"><Input placeholder="เลขที่ใบรับ" /></Form.Item>
           </Space>
         </Form>
       </Modal>
@@ -485,15 +657,20 @@ export function MissingTable({ rows, onChange, hideClient, clientId, clients }: 
 export function Settings() {
   const manager = useManager();
   const canWrite = useCanWrite() && manager;
+  const [sp, setSp] = useSearchParams();
   const series = useLoad<{ series: any[] }>('/work/series');
   const meta = useMeta();
+  const m5 = useModule('M5');
   const { message } = App.useApp();
   const [editS, setEditS] = useState<any | null>(null);
   const [editA, setEditA] = useState<any | null>(null);
   const [fs] = Form.useForm();
   const [fa] = Form.useForm();
+  const tab = sp.get('tab') ?? (m5 ? 'groups' : 'numbering');
+  const [fy, setFy] = useState<number | null>(Number(sp.get('fy')) || null);
+  const year = fy ?? meta?.defaultFy ?? null;
   const saveS = async (v: any) => {
-    try { await api.put('/work/series', { ...editS, ...v }); setEditS(null); series.reload(); message.success('บันทึกแล้ว'); } catch (e) { message.error(errMsg(e)); }
+    try { await api.put('/work/series', { firm_id: editS.firm_id, doc_type: editS.doc_type, ...v }); setEditS(null); series.reload(); message.success('บันทึกแล้ว'); } catch (e) { message.error(errMsg(e)); }
   };
   const saveA = async (v: any) => {
     try {
@@ -506,45 +683,58 @@ export function Settings() {
     return (fmt || '').replace(/\{P\}/g, p || '').replace(/\{YYYY\}/g, be).replace(/\{YY\}/g, be.slice(2)).replace(/\{MM\}/g, d.slice(5, 7)).replace(/\{(#+)\}/, (_, h: string) => String(n || 1).padStart(h.length, '0'));
   };
   const watchS = Form.useWatch([], fs);
+  const years = meta ? [meta.defaultFy + 1, meta.defaultFy, meta.defaultFy - 1] : [];
   return (
     <>
-      <PageHead title="ตั้งค่างานบัญชี" sub={manager ? 'เลขที่เอกสาร ผู้สอบบัญชี (รอบปิดงบตั้งที่หน้าปิดงบประจำปี)' : 'ดูได้อย่างเดียว เฉพาะเจ้าของและผู้ดูแลแก้ไขได้'} />
-      <Row gutter={[16, 16]}>
-        <Col xs={24} lg={14}>
-          <Card title="เลขที่เอกสาร (แยกตาม บ.บัญชี)">
-            <Table size="small" rowKey={(r) => r.firm_id + r.doc_type} loading={series.loading} dataSource={series.data?.series} pagination={false} columns={[
-              { title: 'บ.บัญชี', dataIndex: 'firm_name' },
-              { title: 'เอกสาร', dataIndex: 'doc_name' },
-              { title: 'เลขถัดไป', key: 'n', render: (_: unknown, r: any) => <Typography.Text code>{preview(r.prefix, r.fmt, r.next)}</Typography.Text> },
-              { title: 'เริ่มเลขใหม่', dataIndex: 'reset', render: (v: string) => RESETS.find((x) => x.id === v)?.name },
-              { title: '', key: 'e', render: (_: unknown, r: any) => <Button size="small" icon={<EditOutlined />} disabled={!canWrite} onClick={() => { setEditS(r); fs.setFieldsValue({ prefix: r.prefix, fmt: r.fmt, reset: r.reset, next: r.next }); }}>แก้ไข</Button> },
-            ]} />
-          </Card>
-        </Col>
-        <Col xs={24} lg={10}>
-          <Card title="ผู้สอบบัญชี" extra={<Button size="small" icon={<PlusOutlined />} disabled={!canWrite} onClick={() => { setEditA({}); fa.resetFields(); }}>เพิ่ม</Button>}>
-            <Table size="small" rowKey="id" dataSource={meta?.auditors} pagination={false} locale={{ emptyText: 'ยังไม่มีผู้สอบบัญชี' }} columns={[
-              { title: 'ชื่อ', dataIndex: 'name', render: (v: string, a: any) => <span style={{ opacity: a.active ? 1 : 0.5 }}>{v}</span> },
-              { title: 'เลขทะเบียน', dataIndex: 'license_no' },
-              { title: '', key: 'e', render: (_: unknown, a: any) => <Button size="small" icon={<EditOutlined />} disabled={!canWrite} onClick={() => { setEditA(a); fa.setFieldsValue({ ...a, active: !!a.active }); }} /> },
-            ]} />
-          </Card>
-        </Col>
-      </Row>
-      <Modal open={!!editS} title={`เลขที่${editS?.doc_name ?? ''} · ${editS?.firm_name ?? ''}`} onCancel={() => setEditS(null)} onOk={() => fs.submit()} okText="บันทึก" cancelText="ยกเลิก">
-        <Form form={fs} layout="vertical" onFinish={saveS}>
+      <PageHead title="ตั้งค่างานบัญชี" sub={manager ? 'รอบปิดงบ เลขที่เอกสาร และผู้สอบบัญชี' : 'ดูได้อย่างเดียว เฉพาะเจ้าของและผู้ดูแลแก้ไขได้ (เลือกรอบให้ลูกค้าได้)'} />
+      <Card>
+        <Tabs activeKey={tab} onChange={(k) => setSp({ tab: k })} items={[
+          ...(m5 ? [{ key: 'groups', label: 'รอบปิดงบ', children: (
+            <>
+              <Space style={{ marginBottom: 12 }}><Typography.Text>งบปี</Typography.Text><Select value={year ?? undefined} onChange={setFy} style={{ width: 120 }} options={years.map((y) => ({ value: y, label: String(y + 543) }))} aria-label="ปีบัญชี" /></Space>
+              {year && <GroupsPanel key={year} fy={year} />}
+            </>
+          ) }] : []),
+          { key: 'numbering', label: 'เลขที่เอกสาร', children: (
+            <>
+              <Table size="small" rowKey={(r) => r.firm_id + r.doc_type} loading={series.loading} dataSource={series.data?.series} pagination={false} scroll={{ x: 700 }} columns={[
+                { title: 'บ.บัญชี', dataIndex: 'firm_name' },
+                { title: 'ประเภทเอกสาร', dataIndex: 'doc_name' },
+                { title: 'อักษรนำหน้า', dataIndex: 'prefix' },
+                { title: 'รูปแบบเลขที่', dataIndex: 'fmt', render: (v: string) => <Typography.Text code>{v}</Typography.Text> },
+                { title: 'เริ่มนับใหม่', dataIndex: 'reset', render: (v: string) => RESETS.find((x) => x.id === v)?.name },
+                { title: 'ตัวอย่างเลขที่ถัดไป', key: 'n', render: (_: unknown, r: any) => <Typography.Text strong code>{preview(r.prefix, r.fmt, r.next)}</Typography.Text> },
+                { title: '', key: 'e', render: (_: unknown, r: any) => <Button size="small" icon={<EditOutlined />} disabled={!canWrite} onClick={() => setEditS(r)}>แก้ไข</Button> },
+              ]} />
+              <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>รหัสในรูปแบบ: {'{P}'} อักษรนำหน้า · {'{YYYY}'} ปี พ.ศ. 4 หลัก · {'{YY}'} ปี พ.ศ. 2 หลัก · {'{MM}'} เดือน · {'{###}'} เลขรัน (จำนวน # คือจำนวนหลัก) · เอกสารขาย (QT/IV/RC ฯลฯ) จะเพิ่มในเฟส 2</Typography.Paragraph>
+            </>
+          ) },
+          { key: 'auditors', label: 'ผู้สอบบัญชี', children: (
+            <>
+              <Button size="small" icon={<PlusOutlined />} disabled={!canWrite} onClick={() => setEditA({})} style={{ marginBottom: 12 }}>เพิ่มผู้สอบบัญชี</Button>
+              <Table size="small" rowKey="id" dataSource={meta?.auditors} pagination={false} locale={{ emptyText: 'ยังไม่มีผู้สอบบัญชี' }} columns={[
+                { title: 'ชื่อ', dataIndex: 'name', render: (v: string, a: any) => <span style={{ opacity: a.active ? 1 : 0.5 }}>{v}{a.active ? '' : ' (ไม่ใช้งาน)'}</span> },
+                { title: 'เลขทะเบียน', dataIndex: 'license_no' },
+                { title: '', key: 'e', render: (_: unknown, a: any) => <Button size="small" icon={<EditOutlined />} disabled={!canWrite} onClick={() => setEditA(a)} aria-label="แก้ไข" /> },
+              ]} />
+            </>
+          ) },
+        ]} />
+      </Card>
+      <Modal open={!!editS} title={`เลขที่${editS?.doc_name ?? ''} · ${editS?.firm_name ?? ''}`} onCancel={() => setEditS(null)} onOk={() => fs.submit()} okText="บันทึก" cancelText="ยกเลิก" destroyOnClose>
+        <Form form={fs} layout="vertical" onFinish={saveS} preserve={false} initialValues={editS ? { prefix: editS.prefix, fmt: editS.fmt, reset: editS.reset, next: editS.next } : undefined}>
           <Row gutter={12}>
-            <Col span={8}><Form.Item name="prefix" label="อักษรนำ {P}" rules={[{ required: true }]}><Input maxLength={10} /></Form.Item></Col>
-            <Col span={16}><Form.Item name="fmt" label="รูปแบบ" rules={[{ required: true }, { pattern: /\{#+\}/, message: 'ต้องมี {###}' }]} extra="{P} อักษรนำ · {YY}/{YYYY} ปี พ.ศ. · {MM} เดือน · {###} ลำดับ"><Input /></Form.Item></Col>
-            <Col span={12}><Form.Item name="reset" label="เริ่มเลขใหม่"><Select options={RESETS.map((r) => ({ value: r.id, label: r.name }))} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="next" label="เลขลำดับถัดไป (รอบนี้)"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="prefix" label="อักษรนำหน้า {P}" rules={[{ required: true }]}><Input maxLength={10} /></Form.Item></Col>
+            <Col span={16}><Form.Item name="fmt" label="รูปแบบ" rules={[{ required: true }, { pattern: /\{#+\}/, message: 'ต้องมี {###}' }]}><Input /></Form.Item></Col>
+            <Col span={12}><Form.Item name="reset" label="เริ่มนับใหม่"><Select options={RESETS.map((r) => ({ value: r.id, label: r.name }))} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="next" label="เลขรันถัดไป (รอบนี้)"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item></Col>
           </Row>
           <Typography.Text type="secondary">ตัวอย่าง: </Typography.Text><Typography.Text code>{preview(watchS?.prefix, watchS?.fmt, watchS?.next)}</Typography.Text>
         </Form>
       </Modal>
       <Modal open={!!editA} title={editA?.id ? 'แก้ไขผู้สอบบัญชี' : 'เพิ่มผู้สอบบัญชี'} onCancel={() => setEditA(null)} onOk={() => fa.submit()} okText="บันทึก" cancelText="ยกเลิก" destroyOnClose>
-        <Form form={fa} layout="vertical" onFinish={saveA} initialValues={{ active: true }}>
-          <Form.Item name="name" label="ชื่อ" rules={[{ required: true }]}><Input /></Form.Item>
+        <Form form={fa} layout="vertical" onFinish={saveA} preserve={false} initialValues={editA?.id ? { ...editA, active: !!editA.active } : { active: true }}>
+          <Form.Item name="name" label="ชื่อ" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input /></Form.Item>
           <Form.Item name="license_no" label="เลขทะเบียนผู้สอบบัญชี"><Input /></Form.Item>
           {editA?.id && <Form.Item name="active" label="ใช้งาน" valuePropName="checked"><Switch /></Form.Item>}
         </Form>

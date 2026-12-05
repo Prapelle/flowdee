@@ -35,7 +35,7 @@ npm ci
 npm run db:migrate:local
 npm run build && npx wrangler dev        # http://127.0.0.1:8787 (SETUP_TOKEN อยู่ใน .dev.vars)
 node scripts/smoke-test.mjs              # ทดสอบ API ฐานระบบ (เฟส 0)
-node scripts/phase1-test.mjs             # ทดสอบ API งานบัญชี M1–M6 (เฟส 1) 44 ข้อ
+node scripts/phase1-test.mjs             # ทดสอบ API งานบัญชี M1–M6 (เฟส 1) 65 ข้อ
 node scripts/ui-phase1.mjs               # สร้างสำนักงานตัวอย่าง แล้วถ่ายภาพทุกหน้า (ต้องมี Playwright)
 ```
 

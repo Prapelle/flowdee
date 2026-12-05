@@ -65,7 +65,7 @@ export function Shell({ items, title, banner, headerExtra, children }: { items: 
         <Layout.Header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingInline: 16, borderBottom: '1px solid #e3e8e5', height: 56, lineHeight: 'normal' }}>
           <Space>
             {!screens.lg && <Button type="text" icon={<MenuOutlined />} onClick={() => setOpen(true)} aria-label="เมนู" />}
-            <Typography.Text strong ellipsis style={{ maxWidth: screens.sm ? 420 : 160 }}>{me?.tenant?.name ?? 'หลังบ้าน flowdee'}</Typography.Text>
+            <Typography.Text strong ellipsis style={{ maxWidth: screens.sm ? 420 : 110 }}>{me?.tenant?.name ?? 'หลังบ้าน flowdee'}</Typography.Text>
           </Space>
           <Space size={4}>
           {headerExtra}

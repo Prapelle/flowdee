@@ -5,6 +5,7 @@ import { hashPassword, tempPassword } from '../lib/auth';
 import { requireRole, requireTenant, type TEnv } from '../lib/tenant';
 import { audit, files, firms, payments, sessions, tenantDump, tenants, usage, users, type FileRow } from '../lib/repo';
 import { storage } from '../lib/storage';
+import { clients } from '../lib/repo-work';
 import { clientIp, fail, isEmail, newId, optStr, str } from '../lib/util';
 import { todayTH, type TenantRole } from '../../shared/catalog';
 
@@ -139,6 +140,8 @@ appRoutes.delete('/firms/:id', manage, async (c) => {
   const f = await firms.get(c.env.DB, t.tenant.id, c.req.param('id'));
   if (!f) fail(404, 'ไม่พบ บ.บัญชี');
   if ((await firms.count(c.env.DB, t.tenant.id)) <= 1) fail(400, 'ต้องมี บ.บัญชีอย่างน้อย 1 แห่ง');
+  const used = await clients.countForFirm(c.env.DB, t.tenant.id, f.id);
+  if (used) fail(409, `ยังมีบริษัทลูกค้า ${used} รายอยู่ภายใต้ บ.บัญชีนี้ ย้ายลูกค้าไป บ.บัญชีอื่นก่อนลบ`);
   await firms.remove(c.env.DB, t.tenant.id, f.id);
   await log(c, 'firm.delete', f.name);
   return c.json({ ok: true });

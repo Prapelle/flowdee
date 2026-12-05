@@ -13,8 +13,9 @@ import { PageHead, Shell, type NavItem } from './shell';
 import { ChangePasswordForm } from './pages/public';
 import { errMsg, fbytes, fdate, fdatetime, fmoney, roleLabel, showTempPassword, StatusTag } from './ui';
 import { MODULES, STATUS_LABEL } from '../shared/catalog';
-import { Bell, ClientProfile, Clients, Dashboard, Settings } from './work';
+import { Bell, ClientProfile, Clients, Dashboard, FirmPicker, Settings } from './work';
 import { Intake, Monthly, Yearly } from './work2';
+import { reloadMeta } from './hooks';
 
 function SubscriptionBanner() {
   const { me } = useAuth();
@@ -49,7 +50,7 @@ export function TenantApp() {
     { key: '/account', label: 'บัญชีของฉัน', icon: <SettingOutlined /> },
   ];
   return (
-    <Shell items={items} title="ระบบบริหารงานสำนักงานบัญชี" banner={<SubscriptionBanner />} headerExtra={<Bell />}>
+    <Shell items={items} title="ระบบบริหารงานสำนักงานบัญชี" banner={<SubscriptionBanner />} headerExtra={<><FirmPicker />{mod('M6') || mod('M2') ? <Bell /> : null}</>}>
       <Routes>
         <Route path="/" element={mod('M6') ? <Dashboard /> : <Home />} />
         {mod('M2') && <Route path="/clients" element={<Clients />} />}
@@ -223,7 +224,7 @@ function Users() {
       setOpen(false);
       form.resetFields();
       showTempPassword(v.email, r.tempPassword);
-      reload();
+      reload(); reloadMeta();
       plan.reload();
     } catch (e) {
       message.error(errMsg(e));
@@ -232,7 +233,7 @@ function Users() {
   const patch = async (u: UserItem, body: Record<string, unknown>) => {
     try {
       await api.patch('/app/users/' + u.id, body);
-      reload();
+      reload(); reloadMeta();
       plan.reload();
     } catch (e) {
       message.error(errMsg(e));
@@ -319,7 +320,7 @@ function Firms() {
       else await api.put('/app/firms/' + (edit as Firm).id, v);
       setEdit(null);
       message.success('บันทึกแล้ว');
-      reload();
+      reload(); reloadMeta();
     } catch (e) {
       message.error(errMsg(e));
     }
@@ -344,7 +345,7 @@ function Firms() {
                 <Space>
                   <Button size="small" onClick={() => openEdit(f)}>แก้ไข</Button>
                   {count > 1 && (
-                    <Popconfirm title={`ลบ ${f.name}?`} okText="ลบ" cancelText="ยกเลิก" onConfirm={async () => { try { await api.del('/app/firms/' + f.id); reload(); } catch (e) { message.error(errMsg(e)); } }}>
+                    <Popconfirm title={`ลบ ${f.name}?`} okText="ลบ" cancelText="ยกเลิก" onConfirm={async () => { try { await api.del('/app/firms/' + f.id); reload(); reloadMeta(); } catch (e) { message.error(errMsg(e)); } }}>
                       <Button size="small" danger icon={<DeleteOutlined />} aria-label="ลบ" />
                     </Popconfirm>
                   )}

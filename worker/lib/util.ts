@@ -27,8 +27,11 @@ export function intOrNull(v: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
 }
 
+/** วันที่ YYYY-MM-DD ที่มีอยู่จริง (ปฏิเสธ 2026-02-30) */
 export function isYmd(v: unknown): v is string {
-  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(v + 'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
 export function isEmail(v: unknown): v is string {

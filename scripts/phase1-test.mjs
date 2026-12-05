@@ -131,7 +131,8 @@ ok(r.status === 200 && r.data.comments.length === 1 && r.data.comments[0].files.
 
 console.log('M6 แจ้งเตือนและภาพรวม');
 r = await st('GET', '/api/work/notifications');
-ok(r.status === 200 && r.data.items.some((n) => n.kind === 'follow') && r.data.items.some((n) => n.kind === 'missing'), 'แจ้งเตือนติดตาม + เอกสารค้าง', r.data.items?.map((n) => n.kind));
+ok(r.status === 200 && r.data.items.some((n) => n.type === 'follow') && r.data.items.some((n) => n.type === 'missing'), 'แจ้งเตือนติดตาม + เอกสารค้าง', r.data.items?.map((n) => n.type));
+ok(r.data.items.every((n) => ['todo', 'review', 'overdue'].includes(n.kind)), 'แจ้งเตือนแบ่ง ต้องทำ / ต้องตรวจ / งานค้าง');
 const unread = r.data.unread;
 await st('POST', '/api/work/notifications/read', { keys: r.data.items.map((n) => n.key) });
 r = await st('GET', '/api/work/notifications');
@@ -139,9 +140,77 @@ ok(unread > 0 && r.data.unread === 0, 'อ่านแจ้งเตือน�
 await st('PATCH', `/api/work/comments/${cm1}`, { follow_done: true });
 await st('PATCH', `/api/work/missing/${m1}`, { done: true });
 r = await st('GET', '/api/work/notifications');
-ok(!r.data.items.some((n) => n.kind === 'follow' || n.kind === 'missing'), 'ติดตามเสร็จ/ได้รับเอกสารแล้ว แจ้งเตือนหายไป');
+ok(!r.data.items.some((n) => n.type === 'follow' || n.type === 'missing'), 'ติดตามเสร็จ/ได้รับเอกสารแล้ว แจ้งเตือนหายไป');
 r = await ow('GET', '/api/work/dashboard');
-ok(r.status === 200 && r.data.clients === 2 && r.data.monthly.done === 1 && r.data.monthly.taxTotal === 475000, 'ภาพรวมสำนักงาน', r.data.monthly);
+ok(r.status === 200 && r.data.clients === 2 && r.data.monthly.done === 1 && r.data.monthly.taxTotal === 475000 && Array.isArray(r.data.people) && r.data.counts, 'ภาพรวมสำนักงาน', r.data.monthly);
+
+console.log('กรณีขอบและบั๊กที่แก้');
+r = await st('PUT', `/api/work/monthly/${c1}/${period}`, { status: 'รอตรวจก่อนยื่น' });
+r = await ow('GET', '/api/work/notifications');
+ok(r.data.items.some((n) => n.kind === 'review' && n.client_id === c1), 'สถานะรอตรวจก่อนยื่น → แจ้งเตือน "ต้องตรวจ"');
+r = await ow('PUT', `/api/work/monthly/${c1}/${period}`, { pnd3: -500 });
+ok(r.data.m.pnd3 === 0, 'ยอดภาษีติดลบ ถูกปรับเป็น 0');
+r = await ow('POST', '/api/work/receipts', { client_id: c1, doc_date: '2026-02-30', items: [{ item: 'a' }] });
+ok(r.status === 400, 'วันที่ 30 ก.พ. ถูกปฏิเสธ');
+r = await ow('PATCH', `/api/work/clients/${c1}`, { fy_end: '02-30' });
+ok(r.status === 400, 'วันสิ้นรอบบัญชี 30 ก.พ. ถูกปฏิเสธ');
+r = await ow('PATCH', `/api/work/clients/${c2}`, { fy_end: '02-29' });
+r = await ow('GET', `/api/work/yearly?fy=2026`);
+ok(r.status === 200 && r.data.rows.find((x) => x.client.id === c2).end === '2026-02-28', 'สิ้นรอบ 29 ก.พ. ในปีที่ไม่มี 29 → ใช้ 28 ก.พ.');
+await ow('PATCH', `/api/work/clients/${c2}`, { fy_end: '12-31' });
+r = await ow('GET', '/api/work/yearly?fy=99999');
+ok(r.status === 400, 'ปีบัญชีผิด ตอบ 400 ไม่ใช่ระบบขัดข้อง');
+r = await st('PATCH', `/api/work/clients/${c2}`, { active: false });
+ok(r.status === 403, 'พนักงานเลิกจ้างลูกค้าไม่ได้');
+for (let i = 0; i < 105; i++) await ow('POST', `/api/work/clients/${c1}/comments`, { body: 'ทดสอบ ' + i });
+for (let i = 0; i < 105; i++) await ow('POST', '/api/work/receipts', { client_id: c2, doc_date: today, direction: 'in', items: [{ item: 'ค่าไฟ' }] });
+r = await ow('GET', '/api/work/receipts');
+ok(r.status === 200 && r.data.receipts.length > 100 && r.data.receipts.every((x) => x.items.length >= 1), 'ใบรับเกิน 100 ใบ ยังเปิดทะเบียนได้');
+r = await ow('GET', `/api/work/clients/${c1}`);
+ok(r.status === 200 && r.data.comments.length > 100, 'ประวัติเกิน 100 ข้อความ ยังเปิด Profile ได้');
+
+console.log('หลาย บ.บัญชี');
+await su('PATCH', `/api/admin/tenants/${tid}`, { max_firms: 3 });
+r = await ow('POST', '/api/app/firms', { name: 'บ.บัญชีสอง', short_name: 'B2' });
+const f2 = r.data.id;
+ok(r.status === 200, 'เพิ่ม บ.บัญชีที่ 2');
+r = await ow('POST', '/api/work/clients', { prefix: 'บจก.', name: 'ลูกค้า บ.สอง', firm_id: f2 });
+const c3 = r.data.id;
+r = await ow('GET', `/api/work/clients?firm=${f2}`);
+ok(r.data.clients.length === 1 && r.data.clients[0].id === c3, 'กรองลูกค้าตาม บ.บัญชี');
+r = await ow('GET', `/api/work/monthly?period=${period}&firm=${f2}`);
+ok(r.data.rows.length === 1, 'งานรายเดือนกรองตาม บ.บัญชี');
+r = await ow('POST', '/api/work/receipts', { client_id: c3, doc_date: today, direction: 'in', items: [{ item: 'x' }] });
+ok(r.data.doc_no?.startsWith('DR') && r.data.doc_no.endsWith('-001'), 'เลขที่ใบรับของ บ.บัญชีที่ 2 รันแยก เริ่ม 001', r.data);
+r = await ow('DELETE', `/api/app/firms/${f2}`);
+ok(r.status === 409, 'ลบ บ.บัญชีที่ยังมีลูกค้าไม่ได้ (ไม่ใช่ระบบขัดข้อง)', r.data);
+
+console.log('ยื่นครบ / Incentive');
+r = await ow('POST', '/api/work/groups', { fiscal_year: 2025, name: 'ปีก่อน', meet: '2026-02-20', boj5: '2026-03-01', sbc3: '2026-03-10', sbc5: '2026-03-15', pnd50: '2026-03-20' });
+const gPrev = r.data.id;
+await ow('PUT', `/api/work/yearly/${c1}/2025`, { group_id: gPrev, closer_id: staffId });
+r = await ow('GET', '/api/work/yearly?fy=2025');
+const yr1 = r.data.rows.find((x) => x.client.id === c1);
+ok(yr1.done && yr1.doneMonth === 3 && r.data.incentive.some((i) => i.closer_id === staffId && i.amount === 400), 'ยื่นครบเดือน มี.ค. → Incentive 400 บาท', { yr1: yr1?.doneMonth, inc: r.data.incentive });
+r = await ow('GET', `/api/work/groups?fy=2025`);
+ok(r.data.groups[0].clients === 1 && r.data.members.length >= 3, 'รอบปิดงบแสดงจำนวนลูกค้า + รายชื่อให้เลือกรอบ');
+
+console.log('นำเข้าลูกค้าจาก Excel');
+const rows = [
+  { prefix: 'บจก', name: 'นำเข้า หนึ่ง', tax_id: '0105560099991', fee: '3,500', wht3: 'หัก', pay_by: 'สนง.', fy_end: '06-30', owner: 'น้องฝน', auditor: 'A' },
+  { prefix: 'หจก.', name: 'นำเข้า สอง', firm: 'B2' },
+  { name: 'ผิด', tax_id: '123' },
+  { name: 'ทดสอบ เทรดดิ้ง', tax_id: '0105560000001' },
+  { name: 'ผู้รับผิดชอบผิด', owner: 'ไม่มีคนนี้' },
+];
+r = await ow('POST', '/api/work/clients/import', { rows, dryRun: true });
+ok(r.status === 200 && r.data.valid === 2 && r.data.created === 0 && r.data.result.filter((x) => !x.ok).length === 3, 'ตรวจไฟล์ก่อน: ผ่าน 2 แถว ปัญหา 3 แถว', r.data);
+r = await ow('POST', '/api/work/clients/import', { rows });
+ok(r.data.created === 2, 'นำเข้า 2 ราย');
+r = await ow('GET', '/api/work/clients');
+const imp = r.data.clients.find((x) => x.name === 'นำเข้า หนึ่ง');
+ok(imp && imp.prefix === 'บจก.' && imp.fee === 350000 && imp.wht3 === 1 && imp.pay_by === 'office' && imp.fy_end === '06-30' && imp.owner_id === staffId, 'ข้อมูลที่นำเข้าถูกต้อง', imp);
+ok(r.data.clients.find((x) => x.name === 'นำเข้า สอง')?.firm_id === f2, 'นำเข้าโดยระบุ บ.บัญชีด้วยชื่อย่อ');
 
 console.log('แยกข้อมูลระหว่างสำนักงาน');
 r = await su('POST', '/api/admin/tenants', { name: `อื่น ${stamp}`, owner_email: `p1other${stamp}@test.co`, plan_id: 'starter', is_trial: true, trial_days: 14 });
