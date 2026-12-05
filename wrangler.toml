@@ -4,6 +4,7 @@ name = "flowdee"
 main = "worker/index.ts"
 compatibility_date = "2025-10-01"
 compatibility_flags = ["nodejs_compat"]
+workers_dev = true  # เปิดที่อยู่ <name>.<subdomain>.workers.dev
 
 [assets]
 directory = "./dist"
