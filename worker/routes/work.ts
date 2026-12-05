@@ -6,7 +6,8 @@ import {
   auditors, clients, CLIENT_FIELDS, comments, groups, missing, monthly, MONTHLY_EDITABLE, reads, receipts, series, yearly,
   type ClientRow, type GroupRow, type MonthlyRow, type ReceiptItem, type YearlyRow,
 } from '../lib/repo-work';
-import { clientIp, fail, intOrNull, isEmail, isYmd, optStr, str } from '../lib/util';
+import { clientIp, fail, intOrNull, isEmail, isYmd, nowIso, optStr, str } from '../lib/util';
+import { pushToUsers } from '../lib/notify';
 import { pubFile } from './app';
 import { buildNotices, defaultFy, defaultPeriod, monthlyDue } from '../lib/notices';
 import { addDays, todayTH } from '../../shared/catalog';
@@ -180,6 +181,11 @@ async function clientBody(c: Context<TEnv>, b: Record<string, unknown>, partial:
     o.owner_id = optStr(b.owner_id, 60);
     const ok = !o.owner_id || (lookups ? lookups.userIds.has(o.owner_id) : (await users.byId(db, o.owner_id))?.tenant_id === t);
     if (!ok) fail(400, 'ผู้รับผิดชอบไม่ถูกต้อง');
+  }
+  if (has('reviewer_id')) {
+    o.reviewer_id = optStr(b.reviewer_id, 60);
+    const ok = !o.reviewer_id || (lookups ? lookups.userIds.has(o.reviewer_id) : (await users.byId(db, o.reviewer_id))?.tenant_id === t);
+    if (!ok) fail(400, 'ผู้ตรวจงานไม่ถูกต้อง');
   }
   if (has('auditor_id')) {
     o.auditor_id = optStr(b.auditor_id, 60);
@@ -402,7 +408,7 @@ workRoutes.delete('/missing/:id', requireModule('M3'), async (c) => {
 
 /* =============== M4 งานประจำเดือนภาษี =============== */
 const blankMonthly = (cl: ClientRow, period: string): MonthlyRow => ({
-  tenant_id: cl.tenant_id, client_id: cl.id, period, pay_by: null, status: 'รอเอกสาร', docs: 'รอเอกสาร', fee_paid: 0, note: null, updated_by: null, updated_at: '',
+  tenant_id: cl.tenant_id, client_id: cl.id, period, pay_by: null, status: 'รอเอกสาร', docs: 'รอเอกสาร', fee_paid: 0, note: null, updated_by: null, updated_at: '', review_state: '', prepared_by: null, prepared_at: null, reviewed_by: null, reviewed_at: null, review_note: null,
   ...(Object.fromEntries(TAX_FIELDS.map((f) => [f.key, 0])) as Record<(typeof TAX_FIELDS)[number]['key'], number>),
 });
 
@@ -416,7 +422,7 @@ workRoutes.get('/monthly', requireModule('M4'), async (c) => {
     period, due: monthlyDue(period),
     rows: cls.map((cl) => {
       const m = byId.get(cl.id) ?? blankMonthly(cl, period);
-      return { client: { id: cl.id, prefix: cl.prefix, name: cl.name, firm_id: cl.firm_id, owner_id: cl.owner_id, fee: cl.fee, wht3: cl.wht3, pay_by: cl.pay_by, line_group: cl.line_group }, m, calc: monthlyCalc(m, cl) };
+      return { client: { id: cl.id, prefix: cl.prefix, name: cl.name, firm_id: cl.firm_id, owner_id: cl.owner_id, reviewer_id: cl.reviewer_id, fee: cl.fee, wht3: cl.wht3, pay_by: cl.pay_by, line_group: cl.line_group }, m, calc: monthlyCalc(m, cl) };
     }),
   });
 });
@@ -436,8 +442,80 @@ workRoutes.put('/monthly/:clientId/:period', requireModule('M4'), async (c) => {
     else if (k === 'note') f.note = optStr(b.note, 1000);
     else (f as Record<string, number>)[k] = amount(b[k]);
   }
-  await monthly.upsert(c.env.DB, tid(c), cl.id, period, f, me(c));
+  const db = c.env.DB, t = tid(c);
+  const before = await monthly.get(db, t, cl.id, period);
+  const state = before?.review_state ?? '';
+  if (f.status && f.status !== before?.status) {
+    // งานที่ยื่นแล้วต้องผ่านผู้ตรวจก่อน (ผู้ดูแลสำนักงานข้ามขั้นได้)
+    if (M_AFTER_REVIEW.includes(f.status) && state !== 'approved' && !isManager(c)) fail(403, 'ต้องส่งตรวจและให้ผู้ตรวจอนุมัติก่อน จึงจะเปลี่ยนเป็นสถานะนี้ได้');
+    if (f.status === 'รอตรวจก่อนยื่น' && state !== 'submitted') {
+      await monthly.upsert(db, t, cl.id, period, f, me(c));
+      await submitReview(c, cl, period, null);
+      const m = (await monthly.get(db, t, cl.id, period))!;
+      return c.json({ m, calc: monthlyCalc(m, cl) });
+    }
+  }
+  const amountsChanged = before && MKEYS_ALL.some((k) => k in f && (f as Record<string, number>)[k] !== (before as unknown as Record<string, number>)[k]);
+  await monthly.upsert(db, t, cl.id, period, f, me(c));
+  if (amountsChanged && state === 'approved') {
+    // แก้ยอดหลังอนุมัติ → ต้องตรวจใหม่
+    await monthly.setReview(db, t, cl.id, period, { review_state: '', reviewed_by: null, reviewed_at: null }, me(c));
+    await log(c, 'monthly.review_reset', clientName(cl), { period });
+  }
   if ('status' in f) await log(c, 'monthly.status', clientName(cl), { period, status: f.status });
+  const m = (await monthly.get(db, t, cl.id, period))!;
+  return c.json({ m, calc: monthlyCalc(m, cl) });
+});
+
+/* ---------- ผู้ทำ → ผู้ตรวจ ---------- */
+const MKEYS_ALL = TAX_FIELDS.map((x) => x.key) as string[];
+/** สถานะหลังผ่านการตรวจ (ยื่นแล้ว/รอคอนเฟิร์ม) */
+const M_AFTER_REVIEW = ['รอคอนเฟิร์ม', 'ยื่นแล้วรอลูกค้าโอน', 'ลูกค้าโอนแล้วรอสนง.ชำระ', 'สนง.ชำระแล้ว', 'ยื่นแล้วลูกค้าชำระเอง', 'ลูกค้าชำระแล้ว', 'ยื่นแล้วไม่มียอดชำระ'];
+/** ผู้ตรวจของลูกค้า: กำหนดไว้ หรือผู้ดูแลสำนักงานทุกคน */
+async function reviewersOf(c: Context<TEnv>, cl: ClientRow) {
+  const us = (await users.listTenant(c.env.DB, tid(c))).filter((u) => u.active);
+  if (cl.reviewer_id && us.some((u) => u.id === cl.reviewer_id)) return [cl.reviewer_id];
+  return us.filter((u) => u.role === 'owner' || u.role === 'admin').map((u) => u.id);
+}
+const canReview = async (c: Context<TEnv>, cl: ClientRow) => isManager(c) || cl.reviewer_id === c.get('session').user.id;
+const notify = (c: Context<TEnv>, ids: string[], title: string, body: string, tag: string) => {
+  const self = c.get('session').user.id;
+  c.executionCtx.waitUntil(pushToUsers(c.env, ids.filter((x) => x !== self), { title, body, url: '/monthly', tag }).catch(() => {}));
+};
+async function submitReview(c: Context<TEnv>, cl: ClientRow, period: string, note: string | null) {
+  const uid = c.get('session').user.id;
+  await monthly.setReview(c.env.DB, tid(c), cl.id, period, { status: 'รอตรวจก่อนยื่น', review_state: 'submitted', prepared_by: uid, prepared_at: nowIso(), reviewed_by: null, reviewed_at: null, review_note: note }, me(c));
+  await log(c, 'monthly.submit', clientName(cl), { period });
+  notify(c, await reviewersOf(c, cl), `ตรวจงานภาษี ${periodLabel(period)}`, `${clientName(cl)} · ส่งตรวจโดย ${c.get('session').user.name || c.get('session').user.email}${note ? ` · ${note}` : ''}`, `mr-${cl.id}-${period}`);
+}
+workRoutes.post('/monthly/:clientId/:period/submit', requireModule('M4'), async (c) => {
+  const cl = await mustClient(c, c.req.param('clientId'));
+  const period = c.req.param('period');
+  if (!isPeriod(period)) fail(400, 'งวดไม่ถูกต้อง');
+  const b = await c.req.json<{ note?: string }>().catch(() => ({} as { note?: string }));
+  const cur = await monthly.get(c.env.DB, tid(c), cl.id, period);
+  if (cur && M_DONE.includes(cur.status) && cur.status !== 'ไม่มีรายการ') fail(409, 'งานนี้ปิดแล้ว');
+  await submitReview(c, cl, period, optStr(b.note, 500));
+  const m = (await monthly.get(c.env.DB, tid(c), cl.id, period))!;
+  return c.json({ m, calc: monthlyCalc(m, cl) });
+});
+workRoutes.post('/monthly/:clientId/:period/:act{approve|return}', requireModule('M4'), async (c) => {
+  const cl = await mustClient(c, c.req.param('clientId'));
+  const period = c.req.param('period'), act = c.req.param('act');
+  if (!isPeriod(period)) fail(400, 'งวดไม่ถูกต้อง');
+  if (!(await canReview(c, cl))) fail(403, 'เฉพาะผู้ตรวจงานของลูกค้ารายนี้หรือผู้ดูแลสำนักงาน');
+  const cur = await monthly.get(c.env.DB, tid(c), cl.id, period);
+  if (!cur || cur.review_state !== 'submitted') fail(409, 'งานนี้ยังไม่ได้ส่งตรวจ');
+  const uid = c.get('session').user.id;
+  if (cur.prepared_by === uid && !isManager(c)) fail(403, 'ผู้ทำตรวจงานของตัวเองไม่ได้');
+  const b = await c.req.json<{ note?: string }>().catch(() => ({} as { note?: string }));
+  const note = optStr(b.note, 500);
+  if (act === 'return' && !note) fail(400, 'ระบุสิ่งที่ต้องแก้ไข');
+  await monthly.setReview(c.env.DB, tid(c), cl.id, period, act === 'approve'
+    ? { review_state: 'approved', reviewed_by: uid, reviewed_at: nowIso(), status: 'รอคอนเฟิร์ม', review_note: note ?? cur.review_note }
+    : { review_state: 'returned', reviewed_by: uid, reviewed_at: nowIso(), review_note: note }, me(c));
+  await log(c, act === 'approve' ? 'monthly.approve' : 'monthly.return', clientName(cl), { period, note });
+  if (cur.prepared_by) notify(c, [cur.prepared_by], act === 'approve' ? `ผ่านการตรวจ ${periodLabel(period)}` : `งานภาษีถูกตีกลับ ${periodLabel(period)}`, `${clientName(cl)}${note ? ` · ${note}` : ''}`, `mv-${cl.id}-${period}`);
   const m = (await monthly.get(c.env.DB, tid(c), cl.id, period))!;
   return c.json({ m, calc: monthlyCalc(m, cl) });
 });
@@ -503,7 +581,7 @@ workRoutes.get('/notifications', async (c) => {
   const list = await buildNotices(c.env.DB, c.get('t'), firmQ(c));
   const uid = c.get('session').user.id;
   const read = await reads.forUser(c.env.DB, uid);
-  const items = list.map((n) => ({ ...n, mine: n.owner_id === uid, read: read.has(n.key) }));
+  const items = list.map((n) => ({ ...n, mine: n.owner_id === uid || (n.kind === 'review' && !n.owner_id && isManager(c)), read: read.has(n.key) }));
   return c.json({ items, unread: items.filter((n) => !n.read).length });
 });
 workRoutes.post('/notifications/read', async (c) => {
@@ -550,7 +628,112 @@ workRoutes.get('/dashboard', requireModule('M6'), async (c) => {
     monthly: { done: doneM, total: cls.length, taxTotal, feeTotal, feeGot },
     yearly: { done: yDone.size, total: cls.length },
     missingOpen: miss.filter((m) => ids.has(m.client_id)).reduce((a, m) => a + m.n, 0),
-    notices: notices.slice(0, 12).map((n) => ({ ...n, mine: n.owner_id === uid, read: read.has(n.key) })), noticeTotal: notices.length,
+    notices: notices.slice(0, 12).map((n) => ({ ...n, mine: n.owner_id === uid || (n.kind === 'review' && !n.owner_id && isManager(c)), read: read.has(n.key) })), noticeTotal: notices.length,
+    people,
+  });
+});
+
+/* =============== เฟส 4: ปฏิทินกำหนดยื่น =============== */
+interface CalEvent { date: string; kind: 'monthly' | 'form' | 'plan' | 'follow' | 'missing'; title: string; detail: string; client_id: string | null; owner_id: string | null; done: boolean; late: boolean; href: string }
+workRoutes.get('/calendar', async (c) => {
+  const db = c.env.DB, t = tid(c), tc = c.get('t'), today = todayTH();
+  const month = c.req.query('month') || today.slice(0, 7);
+  if (!isPeriod(month)) fail(400, 'เดือนไม่ถูกต้อง');
+  const from = `${month}-01`, to = `${month}-31`;
+  const inM = (d: string | null | undefined): d is string => !!d && d >= from && d <= to;
+  const cls = await clients.list(db, t, false, firmQ(c));
+  const cById = new Map(cls.map((x) => [x.id, x]));
+  const ev: CalEvent[] = [];
+  if (tc.modules.M4) {
+    // งวดที่ครบกำหนดในเดือนนี้ = เดือนก่อนหน้า
+    const d = new Date(from + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() - 1);
+    const period = d.toISOString().slice(0, 7), due = monthlyDue(period);
+    const rows = new Map((await monthly.forPeriod(db, t, period)).map((r) => [r.client_id, r]));
+    for (const cl of cls) {
+      const r = rows.get(cl.id), st = r?.status ?? 'รอเอกสาร', done = M_DONE.includes(st);
+      ev.push({ date: due, kind: 'monthly', title: `ยื่นภาษีรายเดือน ${periodLabel(period)}`, detail: `${clientName(cl)} · ${st}${r?.review_state === 'returned' ? ' (ตีกลับ)' : ''}`, client_id: cl.id, owner_id: cl.owner_id, done, late: !done && today > due, href: '/monthly' });
+    }
+  }
+  if (tc.modules.M5) {
+    const y = Number(month.slice(0, 4));
+    for (const fy of [y, y - 1]) {
+      const [rows, gs] = await Promise.all([yearly.forYear(db, t, fy), groups.list(db, t, fy)]);
+      const gById = new Map(gs.map((g) => [g.id, g]));
+      const yBy = new Map(rows.map((r) => [r.client_id, r]));
+      for (const cl of cls) {
+        const yr = yBy.get(cl.id), g = yr?.group_id ? gById.get(yr.group_id) ?? null : null;
+        const end = fyEndDate(fy, cl.fy_end), owner = yr?.closer_id ?? cl.owner_id;
+        for (const f of FORMS) {
+          const x = formInfo(cl.prefix, f.key as FormKey, end, g, today);
+          if (!x.due) continue;
+          const filed = x.state === 'filed' || x.state === 'late';
+          if (inM(x.due)) ev.push({ date: x.due, kind: 'form', title: `กำหนดยื่น ${f.name} ปี ${fy + 543}`, detail: `${clientName(cl)} · ${filed ? `ยื่นแล้ว ${thDate(x.date!)}` : x.date ? `นัดยื่น ${thDate(x.date)}` : 'ยังไม่กำหนดวันยื่น'}`, client_id: cl.id, owner_id: owner, done: filed, late: !filed && today > x.due, href: '/yearly' });
+          if (inM(x.date) && x.date !== x.due) ev.push({ date: x.date, kind: 'plan', title: `${x.date <= today ? 'ยื่น' : 'นัดยื่น'} ${f.name}`, detail: `${clientName(cl)} · กำหนด ${thDate(x.due)}${x.date > x.due ? ' (เกินกำหนด)' : ''}`, client_id: cl.id, owner_id: owner, done: x.date <= today, late: x.date > x.due, href: '/yearly' });
+        }
+      }
+    }
+  }
+  if (tc.modules.M2)
+    for (const f of await comments.openFollows(db, t, to))
+      if (inM(f.follow_date) && cById.has(f.client_id)) ev.push({ date: f.follow_date, kind: 'follow', title: `ติดตาม: ${f.body.slice(0, 60)}`, detail: clientName(cById.get(f.client_id)!), client_id: f.client_id, owner_id: f.user_id, done: false, late: f.follow_date < today, href: `/clients/${f.client_id}` });
+  if (tc.modules.M3)
+    for (const m of await missing.list(db, t))
+      if (!m.done && inM(m.due_date) && cById.has(m.client_id)) ev.push({ date: m.due_date, kind: 'missing', title: `ตามเอกสาร: ${m.item}`, detail: clientName(cById.get(m.client_id)!), client_id: m.client_id, owner_id: cById.get(m.client_id)!.owner_id, done: false, late: m.due_date < today, href: `/clients/${m.client_id}` });
+  ev.sort((a, b) => a.date.localeCompare(b.date) || Number(a.done) - Number(b.done));
+  return c.json({ month, today, events: ev });
+});
+
+/* =============== เฟส 4: Dashboard เจ้าของ (ผู้ดูแลเท่านั้น) =============== */
+workRoutes.get('/owner', manage, async (c) => {
+  const db = c.env.DB, t = tid(c), today = todayTH();
+  const year = Number(c.req.query('year') || today.slice(0, 4));
+  if (!Number.isInteger(year) || year < 2000 || year > 2200) fail(400, 'ปีไม่ถูกต้อง');
+  const cur = defaultPeriod(today), fy = defaultFy(today);
+  const [cls, mon, us, yr, gs, notices] = await Promise.all([
+    clients.list(db, t, false, firmQ(c)), monthly.forYear(db, t, year), users.listTenant(db, t), yearly.forYear(db, t, fy), groups.list(db, t, fy), buildNotices(db, c.get('t'), firmQ(c)),
+  ]);
+  const key = (cid: string, p: string) => `${cid}|${p}`;
+  const mBy = new Map(mon.map((m) => [key(m.client_id, m.period), m]));
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`).filter((p) => p <= cur);
+  const unpaid = new Map<string, { periods: string[]; amount: number }>();
+  const byMonth = months.map((p) => {
+    let fee = 0, got = 0, done = 0, total = 0, tax = 0;
+    const nd = new Date(p + '-01T00:00:00Z'); nd.setUTCMonth(nd.getUTCMonth() + 1);
+    const nextP = nd.toISOString().slice(0, 7);
+    for (const cl of cls) {
+      if (cl.created_at.slice(0, 7) > nextP && !mBy.has(key(cl.id, p))) continue; // ยังไม่เป็นลูกค้าในงวดนั้น (งวดแรก = เดือนก่อนเพิ่มเข้าระบบ)
+      const m = mBy.get(key(cl.id, p)) ?? blankMonthly(cl, p);
+      const k = monthlyCalc(m, cl);
+      total++; fee += k.feeNet; tax += k.tax;
+      if (M_DONE.includes(m.status)) done++;
+      if (m.fee_paid) got += k.feeNet;
+      else if (k.feeNet > 0) { const u = unpaid.get(cl.id) ?? { periods: [], amount: 0 }; u.periods.push(p); u.amount += k.feeNet; unpaid.set(cl.id, u); }
+    }
+    return { period: p, fee, got, outstanding: fee - got, done, total, tax };
+  });
+  const yById = new Map(yr.map((y) => [y.client_id, y]));
+  const gById = new Map(gs.map((g) => [g.id, g]));
+  const yDone = new Set(cls.filter((cl) => { const y = yById.get(cl.id); return yearSummary(cl, fy, y, y?.group_id ? gById.get(y.group_id) : null, today).done; }).map((x) => x.id));
+  const curRows = new Map(mon.filter((m) => m.period === cur).map((m) => [m.client_id, m]));
+  const managers = new Set(us.filter((u) => u.role === 'owner' || u.role === 'admin').map((u) => u.id));
+  const people = us.filter((u) => u.active).map((u) => {
+    const mine = cls.filter((x) => x.owner_id === u.id);
+    const reviewQ = cls.filter((x) => curRows.get(x.id)?.review_state === 'submitted' && (x.reviewer_id ? x.reviewer_id === u.id : managers.has(u.id))).length;
+    return {
+      id: u.id, name: u.name || u.email, role: u.role, clients: mine.length, fee: mine.reduce((a, x) => a + monthlyCalc(blankMonthly(x, cur), x).feeNet, 0),
+      monthlyOpen: mine.filter((x) => !M_DONE.includes(curRows.get(x.id)?.status ?? 'รอเอกสาร')).length,
+      returned: mine.filter((x) => curRows.get(x.id)?.review_state === 'returned').length,
+      reviewQ, yearlyOpen: mine.filter((x) => !yDone.has(x.id)).length,
+      overdue: notices.filter((n) => n.kind === 'overdue' && n.owner_id === u.id).length,
+    };
+  });
+  const unassigned = cls.filter((x) => !x.owner_id).length;
+  const sum = (f: (x: (typeof byMonth)[number]) => number) => byMonth.reduce((a, x) => a + f(x), 0);
+  return c.json({
+    year, cur, fy, today,
+    totals: { clients: cls.length, monthlyFee: cls.reduce((a, x) => a + monthlyCalc(blankMonthly(x, cur), x).feeNet, 0), billed: sum((x) => x.fee), collected: sum((x) => x.got), outstanding: sum((x) => x.outstanding), unassigned, yearlyDone: yDone.size, overdue: notices.filter((n) => n.kind === 'overdue').length },
+    byMonth,
+    unpaid: [...unpaid.entries()].map(([id, u]) => { const cl = cls.find((x) => x.id === id)!; return { client_id: id, name: clientName(cl), owner_id: cl.owner_id, periods: u.periods, amount: u.amount, line_group: cl.line_group }; }).sort((a, b) => b.amount - a.amount),
     people,
   });
 });

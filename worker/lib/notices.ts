@@ -38,9 +38,10 @@ export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | 
     const period = defaultPeriod(today), due = monthlyDue(period), pl = periodLabel(period);
     const rows = new Map((await monthly.forPeriod(db, tId, period)).map((r) => [r.client_id, r]));
     for (const cl of cls) {
-      const st = rows.get(cl.id)?.status ?? 'รอเอกสาร';
+      const r = rows.get(cl.id), st = r?.status ?? 'รอเอกสาร';
       const base = { date: due, client_id: cl.id, owner_id: cl.owner_id, detail: clientName(cl), href: '/monthly', type: 'monthly' as const };
-      if (st === 'รอตรวจก่อนยื่น') out.push({ ...base, key: `mr:${cl.id}:${period}`, kind: 'review', title: `ตรวจงานภาษี ${pl} ก่อนยื่น` });
+      if (r?.review_state === 'returned') out.push({ ...base, owner_id: r.prepared_by ?? cl.owner_id, key: `mx:${cl.id}:${period}:${r.reviewed_at}`, kind: today > due ? 'overdue' : 'todo', title: `แก้งานภาษี ${pl} ที่ถูกตีกลับ${r.review_note ? `: ${r.review_note.slice(0, 60)}` : ''}` });
+      else if (st === 'รอตรวจก่อนยื่น') out.push({ ...base, owner_id: cl.reviewer_id ?? null, key: `mr:${cl.id}:${period}`, kind: 'review', title: `ตรวจงานภาษี ${pl} ก่อนยื่น` });
       else if (st === 'ลูกค้าโอนแล้วรอสนง.ชำระ') out.push({ ...base, key: `mp:${cl.id}:${period}`, kind: today > due ? 'overdue' : 'todo', title: `ชำระภาษีแทนลูกค้า ${pl}` });
       else if (st === 'รอคอนเฟิร์ม') out.push({ ...base, key: `mc:${cl.id}:${period}`, kind: 'todo', title: `รอลูกค้าคอนเฟิร์มยอดภาษี ${pl}` });
       else if (!M_DONE.includes(st) && today > due) out.push({ ...base, key: `mo:${cl.id}:${period}`, kind: 'overdue', title: `ภาษี ${pl} ยังไม่ปิดงาน เกินกำหนดยื่น ${thDate(due)}` });

@@ -74,11 +74,11 @@ export const groups = {
 /* ---------------- บริษัทลูกค้า ---------------- */
 export interface ClientRow {
   id: string; tenant_id: string; firm_id: string; prefix: string; name: string; tax_id: string | null; branch: string | null;
-  owner_id: string | null; auditor_id: string | null; fee: number; wht3: number; pay_by: string; fy_end: string;
+  owner_id: string | null; reviewer_id: string | null; auditor_id: string | null; fee: number; wht3: number; pay_by: string; fy_end: string;
   contact_name: string | null; contact_phone: string | null; contact_email: string | null; line_group: string | null; address: string | null; note: string | null;
   active: number; created_at: string; updated_at: string;
 }
-export const CLIENT_FIELDS = ['firm_id', 'prefix', 'name', 'tax_id', 'branch', 'owner_id', 'auditor_id', 'fee', 'wht3', 'pay_by', 'fy_end', 'contact_name', 'contact_phone', 'contact_email', 'line_group', 'address', 'note', 'active'] as const;
+export const CLIENT_FIELDS = ['firm_id', 'prefix', 'name', 'tax_id', 'branch', 'owner_id', 'reviewer_id', 'auditor_id', 'fee', 'wht3', 'pay_by', 'fy_end', 'contact_name', 'contact_phone', 'contact_email', 'line_group', 'address', 'note', 'active'] as const;
 export const clients = {
   list: (db: DB, tenantId: string, includeInactive = false, firmId: string | null = null) =>
     firmId
@@ -172,7 +172,8 @@ export const missing = {
 };
 
 /* ---------------- ภาษีรายเดือน ---------------- */
-export type MonthlyRow = Record<TaxKey, number> & { tenant_id: string; client_id: string; period: string; pay_by: string | null; status: string; docs: string; fee_paid: number; note: string | null; updated_by: string | null; updated_at: string };
+export type MonthlyRow = Record<TaxKey, number> & { tenant_id: string; client_id: string; period: string; pay_by: string | null; status: string; docs: string; fee_paid: number; note: string | null; updated_by: string | null; updated_at: string; review_state: string; prepared_by: string | null; prepared_at: string | null; reviewed_by: string | null; reviewed_at: string | null; review_note: string | null };
+export type ReviewFields = Partial<Pick<MonthlyRow, 'review_state' | 'prepared_by' | 'prepared_at' | 'reviewed_by' | 'reviewed_at' | 'review_note' | 'status'>>;
 const MKEYS = TAX_FIELDS.map((f) => f.key);
 export const MONTHLY_EDITABLE = [...MKEYS, 'pay_by', 'status', 'docs', 'fee_paid', 'note'] as const;
 export const monthly = {
@@ -190,6 +191,15 @@ export const monthly = {
         ...keys.map((k) => f[k]), by, nowIso(), tenantId, clientId, period);
     }
   },
+  /** บันทึกขั้นตอนส่งตรวจ/อนุมัติ/ตีกลับ (สร้างแถวให้ถ้ายังไม่มี) */
+  async setReview(db: DB, tenantId: string, clientId: string, period: string, f: ReviewFields, by: string) {
+    await monthly.upsert(db, tenantId, clientId, period, {}, by);
+    const keys = Object.keys(f) as (keyof ReviewFields)[];
+    if (!keys.length) return;
+    await run(db, `UPDATE monthly_tax SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_by = ?, updated_at = ? WHERE tenant_id = ? AND client_id = ? AND period = ?`,
+      ...keys.map((k) => f[k] ?? null), by, nowIso(), tenantId, clientId, period);
+  },
+  forYear: (db: DB, tenantId: string, year: number) => all<MonthlyRow>(db, "SELECT * FROM monthly_tax WHERE tenant_id = ? AND period >= ? AND period <= ?", tenantId, `${year}-01`, `${year}-12`),
 };
 
 /* ---------------- ปิดงบรายปี ---------------- */

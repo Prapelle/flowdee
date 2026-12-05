@@ -152,7 +152,7 @@ export function Dashboard() {
 
 /* ====================== บริษัทลูกค้า ====================== */
 export interface ClientRow {
-  id: string; firm_id: string; prefix: string; name: string; tax_id: string | null; branch: string | null; owner_id: string | null; auditor_id: string | null;
+  id: string; firm_id: string; prefix: string; name: string; tax_id: string | null; branch: string | null; owner_id: string | null; reviewer_id: string | null; auditor_id: string | null;
   fee: number; wht3: number; pay_by: string; fy_end: string; contact_name: string | null; contact_phone: string | null; contact_email: string | null;
   line_group: string | null; address: string | null; note: string | null; active: number; missing?: number;
   group?: { id: string; name: string } | null; monthly_status?: string; year?: { started: boolean; pct: number; done: boolean };
@@ -172,7 +172,7 @@ export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: C
     setSaving(true);
     try {
       const { group_id, ...rest } = v;
-      const body = { ...rest, fee: toSatang(v.fee), fy_end: v.fy_end ? v.fy_end.format('MM-DD') : '12-31' };
+      const body = { ...rest, owner_id: v.owner_id ?? null, reviewer_id: v.reviewer_id ?? null, auditor_id: v.auditor_id ?? null, fee: toSatang(v.fee), fy_end: v.fy_end ? v.fy_end.format('MM-DD') : '12-31' };
       let id = initial?.id;
       if (id) await api.patch(`/work/clients/${id}`, body);
       else id = (await api.post('/work/clients', body)).id as string;
@@ -195,7 +195,8 @@ export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: C
         <Col xs={16} md={12}><Form.Item name="name" label="ชื่อบริษัท / ชื่อลูกค้า" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input maxLength={200} /></Form.Item></Col>
         <Col xs={14} md={6}><Form.Item name="tax_id" label="เลขนิติบุคคล / เลขผู้เสียภาษี" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]}><Input maxLength={13} inputMode="numeric" /></Form.Item></Col>
         <Col xs={10} md={3}><Form.Item name="branch" label="สาขา"><Input placeholder="สนญ." /></Form.Item></Col>
-        <Col xs={12} md={5}><Form.Item name="owner_id" label="ผู้รับผิดชอบ"><Select allowClear options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="owner_id" label="ผู้รับผิดชอบ (ผู้ทำ)"><Select allowClear options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="reviewer_id" label="ผู้ตรวจงาน" tooltip="ตรวจงานภาษีก่อนยื่น ถ้าไม่เลือก ผู้ดูแลสำนักงานเป็นผู้ตรวจ"><Select allowClear placeholder="ผู้ดูแลสำนักงาน" options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
         <Col xs={12} md={5}><Form.Item name="auditor_id" label="ผู้สอบบัญชี"><Select allowClear placeholder="ไม่มี" options={meta?.auditors.filter((a) => a.active || a.id === initial?.auditor_id).map((a) => ({ value: a.id, label: a.name }))} /></Form.Item></Col>
         <Col xs={12} md={5}><Form.Item name="group_id" label={fy ? `รอบปิดงบ (งบปี ${fy + 543})` : 'รอบปิดงบ'}><Select options={[{ value: '', label: 'ยังไม่เลือก' }, ...(groups.data?.groups ?? []).map((g) => ({ value: g.id, label: g.name }))]} /></Form.Item></Col>
         <Col xs={12} md={5}><Form.Item name="fee" label="ค่าบริการทำบัญชี/เดือน (บาท)"><InputNumber min={0} step={100} style={{ width: '100%' }} /></Form.Item></Col>
@@ -488,7 +489,7 @@ export function ClientProfile() {
     <Card style={{ marginBottom: 16 }}>
       <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }}>
         <Descriptions.Item label="อยู่ภายใต้ บ.บัญชี">{meta?.firms.find((f) => f.id === c.firm_id)?.name ?? '–'}</Descriptions.Item>
-        <Descriptions.Item label="ผู้รับผิดชอบ / ผู้ปิดงบ">{userName(meta, c.owner_id)} / {userName(meta, y.closer_id)}</Descriptions.Item>
+        <Descriptions.Item label="ผู้รับผิดชอบ / ผู้ตรวจ / ผู้ปิดงบ">{userName(meta, c.owner_id)} / {c.reviewer_id ? userName(meta, c.reviewer_id) : 'ผู้ดูแล'} / {userName(meta, y.closer_id)}</Descriptions.Item>
         <Descriptions.Item label="ผู้สอบบัญชี">{meta?.auditors.find((a) => a.id === c.auditor_id)?.name ?? '–'}</Descriptions.Item>
         <Descriptions.Item label={`รอบปิดงบ ${data.fy + 543}`}>
           {m5 ? <Select size="small" style={{ width: 150 }} value={y.group_id ?? ''} disabled={!canWrite} onChange={setGroup} aria-label="รอบปิดงบ" status={!y.group_id && c.prefix !== 'บุคคล' ? 'warning' : undefined}

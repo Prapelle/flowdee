@@ -100,7 +100,10 @@ console.log('M4 งานประจำเดือน');
 r = await ow('GET', `/api/work/monthly?period=${period}`);
 const row1 = r.data.rows.find((x) => x.client.id === c1);
 ok(r.status === 200 && r.data.rows.length === 2 && row1.m.docs === 'ได้รับบางส่วน', 'ตารางรายเดือน และสถานะเอกสารขยับเมื่อรับเอกสาร', row1?.m);
-r = await st('PUT', `/api/work/monthly/${c1}/${period}`, { pnd3: 150000, pnd53: 50000, sale: 700000, buy: 400000, credit: 100000, sso: 75000, status: 'ยื่นแล้วรอลูกค้าโอน' });
+r = await st('PUT', `/api/work/monthly/${c1}/${period}`, { pnd3: 150000, pnd53: 50000, sale: 700000, buy: 400000, credit: 100000, sso: 75000 });
+await st('POST', `/api/work/monthly/${c1}/${period}/submit`, {});
+await ow('POST', `/api/work/monthly/${c1}/${period}/approve`, {});
+await st('PUT', `/api/work/monthly/${c1}/${period}`, { status: 'ยื่นแล้วรอลูกค้าโอน' });
 // wht 2,000 + vat 2,000 + sso 750 = 4,750 บาท; ค่าทำบัญชี 3,500 หัก 3% = 3,395 → โอน 8,145
 ok(r.status === 200 && r.data.calc.tax === 475000 && r.data.calc.feeNet === 339500 && r.data.calc.transfer === 814500, 'คำนวณยอดภาษีและยอดโอน', r.data.calc);
 r = await st('PUT', `/api/work/monthly/${c1}/${period}`, { status: 'มั่ว' });

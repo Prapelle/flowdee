@@ -5,7 +5,7 @@ import {
   Alert, App, Button, Card, Col, Descriptions, Empty, Form, Input, Modal, Popconfirm, Progress, Radio, Row, Select, Space, Switch, Table, Tag, Typography, Upload,
 } from 'antd';
 import {
-  AppstoreOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ContainerOutlined, ShopOutlined, ToolOutlined, FileDoneOutlined, ReadOutlined, NotificationOutlined, TranslationOutlined, SafetyCertificateOutlined, SolutionOutlined, ScheduleOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
+  AppstoreOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ContainerOutlined, ShopOutlined, ToolOutlined, FileDoneOutlined, CarryOutOutlined, FundOutlined, QuestionCircleOutlined, ReadOutlined, NotificationOutlined, TranslationOutlined, SafetyCertificateOutlined, SolutionOutlined, ScheduleOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import { api, downloadFile } from './api';
 import { useAuth } from './auth';
@@ -19,6 +19,7 @@ import { reloadMeta } from './hooks';
 import { PushCard } from './push';
 import { Board, English, Quality } from './km';
 import { HR, Logbook } from './hr';
+import { CalendarPage, Manual, OwnerDashboard } from './phase4';
 
 function KmRoute() {
   const { kind } = useParams();
@@ -61,6 +62,8 @@ export function TenantApp() {
     { key: '/intake', label: 'รับ-ส่งเอกสาร', icon: <ContainerOutlined />, hidden: !mod('M3') },
     { key: '/monthly', label: 'งานประจำเดือน', icon: <CalendarOutlined />, hidden: !mod('M4') },
     { key: '/yearly', label: 'ปิดงบประจำปี', icon: <FileDoneOutlined />, hidden: !mod('M5') },
+    { key: '/calendar', label: 'ปฏิทินกำหนดยื่น', icon: <CarryOutOutlined />, hidden: !mod('M4') && !mod('M5') },
+    { key: '/owner', label: 'Dashboard เจ้าของ', icon: <FundOutlined />, hidden: !manager || !mod('M4') },
     { key: '/settings', label: 'ตั้งค่างานบัญชี', icon: <ToolOutlined />, hidden: !mod('M1') },
     { key: 'km', label: 'Knowledge management', icon: <ReadOutlined />, hidden: !mod('M9') && !mod('M10'), badge: unreadNews || undefined, children: [
       { key: '/km/news', label: 'ประกาศ', icon: <NotificationOutlined />, hidden: !mod('M9'), badge: unreadNews || undefined },
@@ -76,6 +79,7 @@ export function TenantApp() {
     { key: '/audit', label: 'บันทึกการแก้ไข', icon: <AuditOutlined />, hidden: !manager },
     { key: '/plan', label: 'แพ็กเกจของฉัน', icon: <CrownOutlined /> },
     { key: '/account', label: 'บัญชีของฉัน', icon: <SettingOutlined /> },
+    { key: '/manual', label: 'คู่มือการใช้งาน', icon: <QuestionCircleOutlined /> },
   ];
   return (
     <Shell items={items} title="ระบบบริหารงานสำนักงานบัญชี" banner={<SubscriptionBanner />} headerExtra={<><FirmPicker />{mod('M6') || mod('M2') ? <Bell /> : null}</>}>
@@ -90,6 +94,9 @@ export function TenantApp() {
         {mod('M9') && <Route path="/km/:kind" element={<KmRoute />} />}
         {mod('M10') && <Route path="/km/hr" element={<HR />} />}
         {mod('M10') && <Route path="/km/log" element={<Logbook />} />}
+        {(mod('M4') || mod('M5')) && <Route path="/calendar" element={<CalendarPage />} />}
+        {mod('M4') && <Route path="/owner" element={<OwnerDashboard />} />}
+        <Route path="/manual" element={<Manual />} />
         <Route path="/files" element={<Files />} />
         <Route path="/users" element={<Users />} />
         <Route path="/firms" element={<Firms />} />

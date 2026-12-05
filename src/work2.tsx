@@ -7,6 +7,7 @@ import {
 import { CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined, PrinterOutlined, SettingOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api } from './api';
+import { useAuth } from './auth';
 import { PageHead } from './shell';
 import { firmShort, useCanWrite, useFirmPath, useLoad, useManager, useMeta, userName, activeUsers } from './hooks';
 import { copyText, errMsg, fdate, ThDate } from './ui';
@@ -218,6 +219,60 @@ export function Intake() {
 /* ====================== งานประจำเดือนภาษี ====================== */
 const moneyInput = { min: 0, step: 0.01, precision: 2, style: { width: '100%' }, formatter: (v: any) => `${v ?? ''}`.replace(/\B(?=(\d{3})+(?!\d))/g, ','), parser: (v: any) => Number(String(v ?? '').replace(/,/g, '')) as unknown as 0 };
 
+export const REVIEW_TAG: Record<string, [string, string]> = { submitted: ['รอผู้ตรวจ', 'processing'], approved: ['ผ่านการตรวจ', 'success'], returned: ['ตีกลับให้แก้', 'error'] };
+
+/** ผู้ทำ → ผู้ตรวจ: ส่งตรวจ / อนุมัติ / ตีกลับ */
+function ReviewBox({ row, period, onDone }: { row: any; period: string; onDone: () => void }) {
+  const meta = useMeta();
+  const { me } = useAuth();
+  const manager = useManager();
+  const canWrite = useCanWrite();
+  const { message } = App.useApp();
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const m = row.m, uid = me?.user.id;
+  const st: string = m.review_state || '';
+  const reviewer = row.client.reviewer_id ? userName(meta, row.client.reviewer_id) : 'ผู้ดูแลสำนักงาน';
+  const isReviewer = manager || row.client.reviewer_id === uid;
+  const selfPrepared = m.prepared_by === uid && !manager;
+  const closed = M_DONE.includes(m.status) && m.status !== 'ไม่มีรายการ';
+  const act = async (a: 'submit' | 'approve' | 'return') => {
+    if (a === 'return' && !note.trim()) { message.warning('ระบุสิ่งที่ต้องแก้ไข'); return; }
+    setBusy(a);
+    try { await api.post(`/work/monthly/${row.client.id}/${period}/${a}`, { note: note.trim() || null }); message.success(a === 'submit' ? `ส่งให้ ${reviewer} ตรวจแล้ว` : a === 'approve' ? 'อนุมัติแล้ว' : 'ตีกลับให้ผู้ทำแก้ไขแล้ว'); setNote(''); onDone(); }
+    catch (e) { message.error(errMsg(e)); } finally { setBusy(null); }
+  };
+  const who = (id: string | null, at: string | null) => (id ? `${userName(meta, id)}${at ? ` · ${fdate(at.slice(0, 10))}` : ''}` : '–');
+  return (
+    <Card size="small" style={{ margin: '4px 0 8px', background: st === 'returned' ? '#fff2f0' : st === 'approved' ? '#f6ffed' : '#fafafa' }}>
+      <Space direction="vertical" style={{ width: '100%' }} size={6}>
+        <Space wrap>
+          <Typography.Text strong>ผู้ทำ → ผู้ตรวจ</Typography.Text>
+          {REVIEW_TAG[st] ? <Tag color={REVIEW_TAG[st][1]}>{REVIEW_TAG[st][0]}</Tag> : <Tag>ยังไม่ส่งตรวจ</Tag>}
+          <Typography.Text type="secondary">ผู้ตรวจ: {reviewer}</Typography.Text>
+        </Space>
+        {(m.prepared_by || m.reviewed_by) && <Typography.Text type="secondary" style={{ fontSize: 12 }}>ส่งตรวจ: {who(m.prepared_by, m.prepared_at)} · ตรวจ: {who(m.reviewed_by, m.reviewed_at)}</Typography.Text>}
+        {m.review_note && <Typography.Text type={st === 'returned' ? 'danger' : undefined}>{st === 'returned' ? 'ต้องแก้: ' : 'หมายเหตุ: '}{m.review_note}</Typography.Text>}
+        {canWrite && !closed && (
+          <>
+            <Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 1, maxRows: 4 }} maxLength={500}
+              placeholder={st === 'submitted' && isReviewer && !selfPrepared ? 'ความเห็นผู้ตรวจ (จำเป็นเมื่อตีกลับ)' : 'ข้อความถึงผู้ตรวจ (ถ้ามี)'} aria-label="ข้อความการตรวจ" />
+            <Space wrap>
+              {st !== 'submitted' && st !== 'approved' && <Button type="primary" loading={busy === 'submit'} onClick={() => act('submit')}>{st === 'returned' ? 'แก้แล้ว ส่งตรวจอีกครั้ง' : 'ส่งตรวจ'}</Button>}
+              {st === 'submitted' && isReviewer && !selfPrepared && <>
+                <Button type="primary" loading={busy === 'approve'} onClick={() => act('approve')}>อนุมัติ</Button>
+                <Button danger loading={busy === 'return'} onClick={() => act('return')}>ตีกลับให้แก้</Button>
+              </>}
+              {st === 'submitted' && (!isReviewer || selfPrepared) && <Typography.Text type="secondary">รอ {reviewer} ตรวจ</Typography.Text>}
+              {st === 'approved' && <Typography.Text type="secondary">ผ่านการตรวจแล้ว ยื่นและเปลี่ยนสถานะต่อได้ (ถ้าแก้ยอดภาษีต้องส่งตรวจใหม่)</Typography.Text>}
+            </Space>
+          </>
+        )}
+      </Space>
+    </Card>
+  );
+}
+
 export function MonthlyDrawer({ row, period, onClose, onSaved }: { row: any | null; period: string; onClose: () => void; onSaved: () => void }) {
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
@@ -256,6 +311,7 @@ export function MonthlyDrawer({ row, period, onClose, onSaved }: { row: any | nu
           <Col span={12}><Form.Item name="status" label="สถานะงาน" style={{ marginBottom: 8 }}><Select disabled={!canWrite} options={M_STATUS.map((s) => ({ value: s, label: s }))} /></Form.Item></Col>
           <Col span={12}><Form.Item name="docs" label="เอกสาร" style={{ marginBottom: 8 }}><Select disabled={!canWrite} options={M_DOCS.map((s) => ({ value: s, label: s }))} /></Form.Item></Col>
         </Row>
+        <ReviewBox row={row} period={period} onDone={onSaved} />
         {group('wht', 'ภาษีหัก ณ ที่จ่าย')}
         {group('vat', 'ภาษีมูลค่าเพิ่ม')}
         <Typography.Text type="secondary">ภ.พ.30 = ภาษีขาย − ภาษีซื้อ − เครดิตยกมา = {calc.vatRaw < 0 ? `ไม่มีภาษีชำระ (เครดิตยกไป ${baht(-calc.vatRaw)})` : baht(calc.vat)}</Typography.Text>
@@ -353,10 +409,11 @@ export function Monthly() {
             { title: 'กองทุนสงเคราะห์', key: 'ef', align: 'right', width: 100, render: (_: unknown, r: any) => num(r.m.efund) },
             { title: 'รวมภาษี + นำส่ง', key: 't', align: 'right', width: 110, render: (_: unknown, r: any) => <Typography.Text strong>{baht(r.calc.tax)}</Typography.Text> },
             { title: 'ยอดโอนให้ สนง.', key: 'tr', align: 'right', width: 110, render: (_: unknown, r: any) => <span>{baht(r.calc.transfer)}<br /><Typography.Text type="secondary" style={{ fontSize: 11 }}>{r.calc.payBy === 'office' ? 'สนง.ชำระภาษี' : 'ลูกค้าชำระภาษีเอง'}</Typography.Text></span> },
-            { title: 'สถานะงาน', key: 's', width: 220, render: (_: unknown, r: any) => (
+            { title: 'สถานะงาน', key: 's', width: 220, render: (_: unknown, r: any) => (<>
               <Select size="small" value={r.m.status} disabled={!canWrite} style={{ width: 210 }} onChange={(v) => patch(r, { status: v })} aria-label="สถานะงาน"
                 options={M_STATUS.map((s) => ({ value: s, label: <Tag color={TONE_COLOR[mTone(s)]} style={{ marginInlineEnd: 0 }}>{s}</Tag> }))} />
-            ) },
+              {REVIEW_TAG[r.m.review_state] && <div style={{ marginTop: 4 }}><Tooltip title={r.m.review_note || undefined}><Tag color={REVIEW_TAG[r.m.review_state][1]} style={{ cursor: 'pointer' }} onClick={() => setEdit(r)}>{REVIEW_TAG[r.m.review_state][0]}</Tag></Tooltip></div>}
+            </>) },
             { title: 'ค่าบริการ', key: 'f', width: 100, render: (_: unknown, r: any) => <Checkbox checked={!!r.m.fee_paid} disabled={!canWrite} onChange={(e) => patch(r, { fee_paid: e.target.checked })}>{r.m.fee_paid ? 'ชำระแล้ว' : 'ค้างชำระ'}</Checkbox> },
             { title: '', key: 'e', width: 110, fixed: screens.md ? 'right' : undefined, render: (_: unknown, r: any) => <Button size="small" icon={<EditOutlined />} onClick={() => setEdit(r)}>รายละเอียด</Button> },
           ]}

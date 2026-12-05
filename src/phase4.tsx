@@ -1,0 +1,307 @@
+// เฟส 4: ปฏิทินกำหนดยื่น, Dashboard เจ้าของ, คู่มือการใช้งาน
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Alert, Badge, Button, Calendar, Card, Col, Collapse, Empty, Grid, List, Progress, Row, Segmented, Select, Space, Statistic, Steps, Table, Tag, Tooltip, Typography } from 'antd';
+import { CheckCircleOutlined, CopyOutlined, LeftOutlined, RightOutlined, WarningOutlined } from '@ant-design/icons';
+import dayjs, { type Dayjs } from 'dayjs';
+import { useAuth } from './auth';
+import { PageHead } from './shell';
+import { useFirmPath, useLoad, useManager, useMeta, userName } from './hooks';
+import { copyText } from './ui';
+import { baht, periodLabel, thDate } from '../shared/accounting';
+import { monLabel } from '../shared/km';
+
+/* ====================== ปฏิทินกำหนดยื่น ====================== */
+interface CalEvent { date: string; kind: 'monthly' | 'form' | 'plan' | 'follow' | 'missing'; title: string; detail: string; client_id: string | null; owner_id: string | null; done: boolean; late: boolean; href: string }
+const KIND: Record<CalEvent['kind'], { label: string; color: string }> = {
+  monthly: { label: 'ภาษีรายเดือน', color: '#1677ff' },
+  form: { label: 'กำหนดยื่นงบ/แบบ', color: '#722ed1' },
+  plan: { label: 'นัดยื่น', color: '#13a8a8' },
+  follow: { label: 'ติดตามลูกค้า', color: '#d48806' },
+  missing: { label: 'ตามเอกสาร', color: '#cf1322' },
+};
+interface DayGroup { date: string; key: string; kind: CalEvent['kind']; title: string; items: CalEvent[] }
+/** รวมเหตุการณ์ชื่อเดียวกันในวันเดียวกัน (เช่น ภาษีรายเดือนของลูกค้าทุกราย) */
+function groupDay(evs: CalEvent[]): DayGroup[] {
+  const m = new Map<string, DayGroup>();
+  for (const e of evs) {
+    const k = `${e.date}|${e.kind}|${e.title}`;
+    const g = m.get(k) ?? { date: e.date, key: k, kind: e.kind, title: e.title, items: [] };
+    g.items.push(e); m.set(k, g);
+  }
+  return [...m.values()];
+}
+
+export function CalendarPage() {
+  const meta = useMeta();
+  const { me } = useAuth();
+  const nav = useNavigate();
+  const screens = Grid.useBreakpoint();
+  const [month, setMonth] = useState<string | null>(null);
+  const [day, setDay] = useState<string | null>(null);
+  const [who, setWho] = useState<'all' | 'mine'>('all');
+  const [kinds, setKinds] = useState<CalEvent['kind'][]>([]);
+  const m = month ?? meta?.today.slice(0, 7) ?? null;
+  const { data, loading } = useLoad<{ month: string; today: string; events: CalEvent[] }>(useFirmPath(m ? `/work/calendar?month=${m}` : null));
+  const uid = me?.user.id;
+  const evs = (data?.events ?? []).filter((e) => (who === 'all' || e.owner_id === uid) && (!kinds.length || kinds.includes(e.kind)));
+  const byDate = useMemo(() => { const x = new Map<string, CalEvent[]>(); evs.forEach((e) => x.set(e.date, [...(x.get(e.date) ?? []), e])); return x; }, [evs]);
+  const today = data?.today ?? meta?.today ?? '';
+  const sel = day && day.startsWith(m ?? '') ? day : null;
+  const listDays = sel ? [sel] : [...byDate.keys()].sort();
+  const late = evs.filter((e) => e.late && !e.done).length;
+  const shift = (n: number) => { const d = dayjs(`${m}-01`).add(n, 'month'); setMonth(d.format('YYYY-MM')); setDay(null); };
+  const value = dayjs(sel ?? (today.startsWith(m ?? '-') ? today : `${m}-01`));
+  return (
+    <>
+      <PageHead title="ปฏิทินกำหนดยื่น" sub="กำหนดยื่นภาษีรายเดือน งบการเงินและแบบประจำปี นัดยื่น งานติดตามลูกค้า และเอกสารที่ต้องตาม"
+        extra={<Segmented value={who} onChange={(v) => setWho(v as 'all' | 'mine')} options={[{ value: 'all', label: 'ทั้งสำนักงาน' }, { value: 'mine', label: 'งานของฉัน' }]} />} />
+      <Card size="small" style={{ marginBottom: 12 }}>
+        <Space wrap>
+          <Button icon={<LeftOutlined />} onClick={() => shift(-1)} aria-label="เดือนก่อน" />
+          <Typography.Text strong style={{ minWidth: 150, display: 'inline-block', textAlign: 'center' }}>{m ? monLabel(m) : ''}</Typography.Text>
+          <Button icon={<RightOutlined />} onClick={() => shift(1)} aria-label="เดือนถัดไป" />
+          <Button onClick={() => { setMonth(today.slice(0, 7)); setDay(today); }}>วันนี้</Button>
+          <Select mode="multiple" allowClear placeholder="ทุกประเภท" value={kinds} onChange={setKinds} style={{ minWidth: 220 }} aria-label="ประเภท"
+            options={(Object.keys(KIND) as CalEvent['kind'][]).map((k) => ({ value: k, label: <Space size={4}><Badge color={KIND[k].color} />{KIND[k].label}</Space> }))} />
+          {late > 0 && <Tag icon={<WarningOutlined />} color="error">เลยกำหนด {late} รายการ</Tag>}
+        </Space>
+      </Card>
+      <Row gutter={[12, 12]}>
+        <Col xs={24} lg={14}>
+          <Card size="small" loading={loading && !data}>
+            <Calendar fullscreen={false} value={value} headerRender={() => null}
+              onSelect={(d, info) => { if (info.source === 'date') setDay(d.format('YYYY-MM-DD') === sel ? null : d.format('YYYY-MM-DD')); }}
+              cellRender={(d: Dayjs, info) => {
+                if (info.type !== 'date' || d.format('YYYY-MM') !== m) return null;
+                const list = byDate.get(d.format('YYYY-MM-DD')) ?? [];
+                if (!list.length) return null;
+                const open = list.filter((e) => !e.done), bad = open.some((e) => e.late);
+                const ks = [...new Set(list.map((e) => e.kind))];
+                return (
+                  <Tooltip title={groupDay(list).map((g) => `${g.title}${g.items.length > 1 ? ` (${g.items.filter((e) => !e.done).length}/${g.items.length} ยังไม่เสร็จ)` : ''}`).join('\n')}>
+                    <div style={{ display: 'flex', gap: 2, justifyContent: 'center', marginTop: 2 }}>
+                      {ks.slice(0, 4).map((k) => <span key={k} style={{ width: 6, height: 6, borderRadius: 3, background: KIND[k].color }} />)}
+                    </div>
+                    {open.length > 0 && <div style={{ fontSize: 10, lineHeight: '12px', color: bad ? '#cf1322' : '#8c8c8c' }}>{open.length}</div>}
+                  </Tooltip>
+                );
+              }} />
+            <Space wrap size={12} style={{ marginTop: 8 }}>
+              {(Object.keys(KIND) as CalEvent['kind'][]).map((k) => <Space key={k} size={4}><Badge color={KIND[k].color} /><Typography.Text type="secondary" style={{ fontSize: 12 }}>{KIND[k].label}</Typography.Text></Space>)}
+            </Space>
+          </Card>
+        </Col>
+        <Col xs={24} lg={10}>
+          <Card size="small" title={sel ? thDate(sel) : `ทั้งเดือน${m ? monLabel(m) : ''}`} extra={sel && <Button size="small" type="link" onClick={() => setDay(null)}>ดูทั้งเดือน</Button>}
+            styles={{ body: { maxHeight: screens.lg ? 560 : undefined, overflowY: 'auto' } }}>
+            {listDays.every((d) => !(byDate.get(d) ?? []).length) ? <Empty description={sel ? 'ไม่มีกำหนดการวันนี้' : 'ไม่มีกำหนดการเดือนนี้'} /> : listDays.map((d) => (
+              <div key={d} style={{ marginBottom: 12 }}>
+                {!sel && <Typography.Text strong style={{ color: d === today ? '#0f6b4f' : undefined }}>{thDate(d)}{d === today ? ' · วันนี้' : ''}</Typography.Text>}
+                <List size="small" dataSource={groupDay(byDate.get(d) ?? [])} renderItem={(g) => {
+                  const open = g.items.filter((e) => !e.done), bad = open.some((e) => e.late);
+                  return (
+                    <List.Item style={{ display: 'block', paddingInline: 0 }}>
+                      <Space align="start">
+                        <Badge color={KIND[g.kind].color} style={{ marginTop: 4 }} />
+                        <div>
+                          <Typography.Text strong>{g.title}</Typography.Text>{' '}
+                          {g.items.length > 1
+                            ? <Tag color={!open.length ? 'success' : bad ? 'error' : 'processing'}>{!open.length ? 'เสร็จครบ' : `ยังไม่เสร็จ ${open.length}/${g.items.length}`}</Tag>
+                            : g.items[0].done ? <Tag icon={<CheckCircleOutlined />} color="success">เสร็จแล้ว</Tag> : g.items[0].late ? <Tag color="error">เลยกำหนด</Tag> : null}
+                          <div>
+                            {(g.items.length > 1 ? open.slice(0, 8) : g.items).map((e) => (
+                              <div key={e.detail + e.client_id}>
+                                <Typography.Link style={{ fontSize: 13 }} onClick={() => nav(e.href)}>{e.detail}</Typography.Link>
+                                {e.owner_id && <Typography.Text type="secondary" style={{ fontSize: 12 }}> · {userName(meta, e.owner_id)}</Typography.Text>}
+                              </div>
+                            ))}
+                            {g.items.length > 1 && open.length > 8 && <Typography.Link style={{ fontSize: 12 }} onClick={() => nav(g.items[0].href)}>และอีก {open.length - 8} ราย →</Typography.Link>}
+                          </div>
+                        </div>
+                      </Space>
+                    </List.Item>
+                  );
+                }} />
+              </div>
+            ))}
+          </Card>
+        </Col>
+      </Row>
+    </>
+  );
+}
+
+/* ====================== Dashboard เจ้าของ ====================== */
+interface OwnerData {
+  year: number; cur: string; fy: number; today: string;
+  totals: { clients: number; monthlyFee: number; billed: number; collected: number; outstanding: number; unassigned: number; yearlyDone: number; overdue: number };
+  byMonth: { period: string; fee: number; got: number; outstanding: number; done: number; total: number; tax: number }[];
+  unpaid: { client_id: string; name: string; owner_id: string | null; periods: string[]; amount: number; line_group: string | null }[];
+  people: { id: string; name: string; role: string; clients: number; fee: number; monthlyOpen: number; returned: number; reviewQ: number; yearlyOpen: number; overdue: number }[];
+}
+const kBaht = (s: number) => { const b = s / 100; return b >= 1e6 ? `${(b / 1e6).toFixed(2)} ล.` : b >= 1e4 ? `${(b / 1e3).toFixed(0)}k` : b.toLocaleString('th-TH'); };
+
+export function OwnerDashboard() {
+  const meta = useMeta();
+  const nav = useNavigate();
+  const manager = useManager();
+  const [year, setYear] = useState<number | null>(null);
+  const y = year ?? (meta ? Number(meta.today.slice(0, 4)) : null);
+  const { data, loading } = useLoad<OwnerData>(useFirmPath(y && manager ? `/work/owner?year=${y}` : null));
+  if (!manager) return <Alert type="info" showIcon message="หน้านี้สำหรับเจ้าของและผู้ดูแลสำนักงาน" />;
+  const t = data?.totals;
+  const rate = t && t.billed ? Math.round((t.collected / t.billed) * 100) : 0;
+  const max = Math.max(1, ...(data?.byMonth ?? []).map((x) => x.fee));
+  const reminder = (u: OwnerData['unpaid'][number]) => `เรียน ${u.name}\nสำนักงานขอแจ้งค่าบริการทำบัญชีค้างชำระ ${u.periods.map(periodLabel).join(', ')} รวม ${baht(u.amount)} บาท\nรบกวนโอนชำระและส่งสลิปในกลุ่มนี้ ขอบคุณค่ะ`;
+  const years = meta ? [0, 1, 2].map((i) => Number(meta.today.slice(0, 4)) - i) : [];
+  return (
+    <>
+      <PageHead title="Dashboard เจ้าของ" sub={`รายได้ค่าบริการ การเก็บเงิน และภาระงานของทีม · ปี ${(y ?? 0) + 543} ถึงงวด${data ? periodLabel(data.cur) : ''}`}
+        extra={<Select value={y} onChange={setYear} style={{ width: 120 }} options={years.map((x) => ({ value: x, label: `ปี ${x + 543}` }))} aria-label="ปี" />} />
+      <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
+        <Col xs={12} md={6}><Card size="small" loading={loading && !data}><Statistic title="ค่าบริการต่อเดือน (สุทธิ)" value={t ? baht(t.monthlyFee) : '–'} suffix="บาท" /><Typography.Text type="secondary">ลูกค้า {t?.clients ?? 0} ราย</Typography.Text></Card></Col>
+        <Col xs={12} md={6}><Card size="small" loading={loading && !data}><Statistic title="เก็บแล้วปีนี้" value={t ? baht(t.collected) : '–'} suffix="บาท" valueStyle={{ color: '#0f6b4f' }} /><Progress percent={rate} size="small" showInfo={false} strokeColor="#0f6b4f" /><Typography.Text type="secondary">{rate}% ของที่ต้องเก็บ {t ? baht(t.billed) : ''}</Typography.Text></Card></Col>
+        <Col xs={12} md={6}><Card size="small" loading={loading && !data} hoverable onClick={() => document.getElementById('unpaid')?.scrollIntoView({ behavior: 'smooth' })}><Statistic title="ค้างเก็บ" value={t ? baht(t.outstanding) : '–'} suffix="บาท" valueStyle={{ color: t?.outstanding ? '#cf1322' : undefined }} /><Typography.Text type="secondary">{data?.unpaid.length ?? 0} ราย</Typography.Text></Card></Col>
+        <Col xs={12} md={6}><Card size="small" loading={loading && !data}><Statistic title={`ปิดงบปี ${(data?.fy ?? 0) + 543} เสร็จ`} value={t?.yearlyDone ?? 0} suffix={`/ ${t?.clients ?? 0}`} /><Typography.Text type={t?.overdue ? 'danger' : 'secondary'}>งานเลยกำหนดทั้งสำนักงาน {t?.overdue ?? 0}</Typography.Text></Card></Col>
+      </Row>
+      {!!t?.unassigned && <Alert style={{ marginBottom: 12 }} type="warning" showIcon message={`มีลูกค้า ${t.unassigned} รายที่ยังไม่มีผู้รับผิดชอบ`} action={<Button size="small" onClick={() => nav('/clients')}>ไปที่บริษัทลูกค้า</Button>} />}
+      <Card size="small" title="ค่าบริการรายเดือน: ต้องเก็บ / เก็บแล้ว" style={{ marginBottom: 12 }} loading={loading && !data}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 180, overflowX: 'auto', paddingBottom: 4 }}>
+          {(data?.byMonth ?? []).map((x) => (
+            <Tooltip key={x.period} title={<>{periodLabel(x.period)}<br />ต้องเก็บ {baht(x.fee)} · เก็บแล้ว {baht(x.got)}<br />ค้าง {baht(x.outstanding)} · ปิดงานภาษี {x.done}/{x.total}</>}>
+              <div style={{ flex: '1 0 34px', display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end' }}>
+                <Typography.Text style={{ fontSize: 10 }} type="secondary">{kBaht(x.got)}</Typography.Text>
+                <div style={{ width: '70%', height: `${(x.fee / max) * 130}px`, minHeight: 2, background: '#f0d9d6', borderRadius: '3px 3px 0 0', position: 'relative', overflow: 'hidden' }}>
+                  <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: `${x.fee ? (x.got / x.fee) * 100 : 0}%`, background: '#0f6b4f' }} />
+                </div>
+                <Typography.Text style={{ fontSize: 11 }}>{periodLabel(x.period).split(' ')[0]}</Typography.Text>
+              </div>
+            </Tooltip>
+          ))}
+          {data && !data.byMonth.length && <Empty description="ยังไม่มีงวดในปีนี้" style={{ margin: 'auto' }} />}
+        </div>
+        <Space size={16}><Space size={4}><span style={{ width: 10, height: 10, background: '#0f6b4f', display: 'inline-block' }} /><Typography.Text type="secondary" style={{ fontSize: 12 }}>เก็บแล้ว</Typography.Text></Space><Space size={4}><span style={{ width: 10, height: 10, background: '#f0d9d6', display: 'inline-block' }} /><Typography.Text type="secondary" style={{ fontSize: 12 }}>ค้างเก็บ</Typography.Text></Space></Space>
+      </Card>
+      <Row gutter={[12, 12]}>
+        <Col xs={24} xl={12}>
+          <Card size="small" title="ภาระงานของทีม (งวดปัจจุบัน)" styles={{ body: { padding: 0 } }}>
+            <Table size="small" rowKey="id" pagination={false} dataSource={data?.people ?? []} scroll={{ x: 560 }} columns={[
+              { title: 'ชื่อ', dataIndex: 'name', render: (v: string, p) => <span>{v}{p.role !== 'staff' && <Typography.Text type="secondary" style={{ fontSize: 11 }}> · ผู้ดูแล</Typography.Text>}</span> },
+              { title: 'ลูกค้า', dataIndex: 'clients', width: 64, align: 'right' },
+              { title: 'ค่าบริการ/ด.', dataIndex: 'fee', width: 96, align: 'right', render: (v: number) => baht(v) },
+              { title: 'ภาษีค้าง', dataIndex: 'monthlyOpen', width: 72, align: 'right', render: (v: number, p) => <span>{v}{p.returned ? <Tag color="error" style={{ marginInlineStart: 4 }}>ตีกลับ {p.returned}</Tag> : null}</span> },
+              { title: 'รอตรวจ', dataIndex: 'reviewQ', width: 66, align: 'right', render: (v: number) => (v ? <Tag color="processing">{v}</Tag> : 0) },
+              { title: 'งบค้าง', dataIndex: 'yearlyOpen', width: 64, align: 'right' },
+              { title: 'เลยกำหนด', dataIndex: 'overdue', width: 76, align: 'right', render: (v: number) => <Typography.Text type={v ? 'danger' : undefined}>{v}</Typography.Text> },
+            ]} />
+          </Card>
+        </Col>
+        <Col xs={24} xl={12}>
+          <Card size="small" id="unpaid" title={`ลูกค้าค้างชำระค่าบริการ (${data?.unpaid.length ?? 0})`} styles={{ body: { padding: 0 } }}>
+            <Table size="small" rowKey="client_id" pagination={{ pageSize: 10, hideOnSinglePage: true }} dataSource={data?.unpaid ?? []} scroll={{ x: 520 }}
+              locale={{ emptyText: <Empty description="ไม่มีลูกค้าค้างชำระ" /> }} columns={[
+                { title: 'ลูกค้า', dataIndex: 'name', render: (v: string, u) => <><Typography.Link onClick={() => nav(`/clients/${u.client_id}`)}>{v}</Typography.Link><br /><Typography.Text type="secondary" style={{ fontSize: 12 }}>{userName(meta, u.owner_id)}</Typography.Text></> },
+                { title: 'งวดที่ค้าง', key: 'p', render: (_: unknown, u) => <Space size={2} wrap>{u.periods.map((p) => <Tag key={p} style={{ marginInlineEnd: 0 }}>{periodLabel(p).split(' ')[0]}</Tag>)}</Space> },
+                { title: 'ยอดค้าง', dataIndex: 'amount', width: 100, align: 'right', render: (v: number) => <Typography.Text strong>{baht(v)}</Typography.Text> },
+                { title: '', key: 'c', width: 44, render: (_: unknown, u) => <Tooltip title="คัดลอกข้อความทวงถาม"><Button size="small" type="text" icon={<CopyOutlined />} onClick={() => copyText(reminder(u))} aria-label="คัดลอกข้อความทวงถาม" /></Tooltip> },
+              ]} />
+          </Card>
+        </Col>
+      </Row>
+      <Typography.Paragraph type="secondary" style={{ marginTop: 12, fontSize: 12 }}>ค่าบริการคิดจากค่าบริการปัจจุบันของลูกค้าหลังหัก ณ ที่จ่าย 3% และนับเฉพาะงวดตั้งแต่เพิ่มลูกค้าเข้าระบบ · ติ๊ก "ชำระแล้ว" ที่หน้างานประจำเดือนเพื่ออัปเดตยอดเก็บ</Typography.Paragraph>
+    </>
+  );
+}
+
+/* ====================== คู่มือการใช้งาน ====================== */
+interface Sec { key: string; title: string; who?: string; steps?: string[]; tips?: string[]; show?: boolean }
+export function Manual() {
+  const { me } = useAuth();
+  const manager = useManager();
+  const mods = (me?.tenant?.modules ?? {}) as Record<string, boolean>;
+  const nav = useNavigate();
+  const secs: Sec[] = [
+    { key: 'start', title: 'เริ่มต้นใช้งาน (ตั้งค่าครั้งแรก)', who: 'เจ้าของ / ผู้ดูแล', show: manager, steps: [
+      'เมนู บ.บัญชี: ตรวจชื่อ บ.บัญชีที่ใช้ออกเอกสาร (มีหลายบริษัทได้ เลือกดูทีละบริษัทจากแถบด้านบน)',
+      'เมนู ผู้ใช้: เพิ่มพนักงาน ระบบให้รหัสผ่านชั่วคราว พนักงานต้องเปลี่ยนรหัสเมื่อเข้าครั้งแรก',
+      'เมนู ตั้งค่างานบัญชี: ตั้งรูปแบบเลขที่เอกสาร ผู้สอบบัญชี และรอบปิดงบ',
+      'เมนู บริษัทลูกค้า: เพิ่มทีละรายหรือนำเข้าจาก Excel แล้วกำหนดผู้รับผิดชอบ (ผู้ทำ) และผู้ตรวจงาน',
+    ] },
+    { key: 'clients', title: 'บริษัทลูกค้าและ Profile', show: mods.M2, steps: [
+      'กดชื่อลูกค้าเพื่อเปิด Profile: ข้อมูลติดต่อ ประวัติการคุย ไฟล์ งานรายเดือน และปิดงบ อยู่ในหน้าเดียว',
+      'บันทึกการคุยกับลูกค้าและใส่ "วันที่ต้องติดตาม" ระบบจะเตือนที่กระดิ่งและในปฏิทิน',
+      'แนบไฟล์แยกหมวดและงวดได้ ดาวน์โหลดย้อนหลังได้ตลอด',
+    ] },
+    { key: 'intake', title: 'รับ-ส่งเอกสาร', show: mods.M3, steps: [
+      'กด "บันทึกใบรับ" เลือกลูกค้า ติ๊กรายการเอกสาร ต้นฉบับ/สำเนา จำนวน ระบบออกเลขที่ให้อัตโนมัติ',
+      'พิมพ์ใบรับให้ลูกค้าเซ็นได้จากปุ่มพิมพ์',
+      'เอกสารที่ลูกค้ายังไม่ส่ง ใส่ไว้ในแท็บ "เอกสารที่ยังไม่ได้รับ" แล้วกดคัดลอกข้อความทวงไปวางใน LINE',
+    ] },
+    { key: 'monthly', title: 'งานประจำเดือน (ภาษี) และผู้ทำ → ผู้ตรวจ', show: mods.M4, steps: [
+      'เลือกงวด กด "รายละเอียด" ของลูกค้า กรอกยอดภาษีแต่ละแบบ ระบบคำนวณยอดรวมและยอดโอนให้',
+      'กรอกเสร็จ กด "ส่งตรวจ" ผู้ตรวจจะได้รับแจ้งเตือนบนมือถือและที่กระดิ่ง (ช่องต้องตรวจ)',
+      'ผู้ตรวจเปิดรายการเดียวกัน กด "อนุมัติ" หรือ "ตีกลับให้แก้" พร้อมเขียนสิ่งที่ต้องแก้ ผู้ทำจะได้รับแจ้งเตือน',
+      'ผ่านการตรวจแล้ว จึงเปลี่ยนสถานะเป็นยื่นแล้ว/รอลูกค้าโอน ฯลฯ ได้ (ผู้ดูแลข้ามขั้นได้) ถ้าแก้ยอดหลังอนุมัติต้องส่งตรวจใหม่',
+      'คัดลอกข้อความแจ้งยอดไปส่งลูกค้าใน LINE และติ๊ก "ชำระแล้ว" เมื่อได้รับค่าบริการ',
+    ], tips: ['ผู้ตรวจของลูกค้าแต่ละราย กำหนดได้ที่ฟอร์มลูกค้า ถ้าไม่เลือก ผู้ดูแลสำนักงานทุกคนเป็นผู้ตรวจ'] },
+    { key: 'yearly', title: 'ปิดงบประจำปี', show: mods.M5, steps: [
+      'แท็บกำหนดยื่นและผลค่าปรับ: เลือกรอบปิดงบให้ลูกค้า ระบบคำนวณวันครบกำหนดของแต่ละแบบ (ประชุม บอจ.5 สบช.3 ภ.ง.ด.50 ฯลฯ)',
+      'แท็บความคืบหน้า: อัปเดตแต่ละขั้นของการปิดงบ',
+      'แท็บ Incentive: สรุปเงินรางวัลตามเดือนที่ยื่นครบ',
+    ] },
+    { key: 'calendar', title: 'ปฏิทินกำหนดยื่น', show: mods.M4 || mods.M5, steps: [
+      'รวมกำหนดยื่นภาษีรายเดือน งบและแบบประจำปี วันนัดยื่น การติดตามลูกค้า และเอกสารที่ต้องตาม ไว้ในปฏิทินเดียว',
+      'กดวันที่เพื่อดูรายการของวันนั้น เลือก "งานของฉัน" เพื่อดูเฉพาะลูกค้าที่รับผิดชอบ',
+      'ตัวเลขสีแดงใต้วันที่ = มีงานที่เลยกำหนดแล้วยังไม่เสร็จ',
+    ] },
+    { key: 'owner', title: 'Dashboard เจ้าของ', who: 'เจ้าของ / ผู้ดูแล', show: manager, steps: [
+      'ดูค่าบริการที่ต้องเก็บ เก็บแล้ว และค้างเก็บรายเดือน',
+      'รายชื่อลูกค้าค้างชำระ พร้อมปุ่มคัดลอกข้อความทวงถาม',
+      'ภาระงานของแต่ละคน: ลูกค้าที่ดูแล ภาษีค้าง งานรอตรวจ งบค้าง และงานเลยกำหนด',
+    ] },
+    { key: 'km', title: 'Knowledge management', show: mods.M9 || mods.M10, steps: [
+      'ประกาศ: ผู้ดูแลออกประกาศ (เลขที่ AN อัตโนมัติ) ทุกคนได้รับแจ้งเตือน ตัวเลขสีแดงที่เมนู = ประกาศที่ยังไม่อ่าน',
+      'รายงานการประชุม: ทุกคนบันทึกได้ (เลขที่ MT) แนบไฟล์และรายชื่อผู้เข้าประชุม',
+      'คลังความรู้ภาษาอังกฤษ และสำนักงานบัญชีคุณภาพ: เก็บคำศัพท์และลิงก์เอกสารมาตรฐานของสำนักงาน',
+      'แผนพัฒนาบุคลากร: ผู้ดูแลวางแผนอบรมรายคน พนักงานดูบันทึกการอบรมของตัวเองได้ ส่งออก PDF FM-HR-01 / FM-HR-05',
+      'บันทึกเหตุการณ์ (Logbook): บันทึกงานประจำวัน ส่งออก PDF รายเดือน',
+    ] },
+    { key: 'phone', title: 'ติดตั้งบนมือถือและเปิดแจ้งเตือน', steps: [
+      'iPhone: เปิดเว็บด้วย Safari → ปุ่มแชร์ → "เพิ่มไปยังหน้าจอโฮม" แล้วเปิดแอปจากไอคอนบนหน้าจอ (ต้อง iOS 16.4 ขึ้นไป)',
+      'Android: เปิดด้วย Chrome → เมนู ⋮ → "ติดตั้งแอป" หรือ "เพิ่มลงในหน้าจอหลัก"',
+      'เข้าเมนู บัญชีของฉัน → เปิดการแจ้งเตือน แล้วกดอนุญาต จากนั้นกด "ส่งทดสอบ"',
+      'ทุกเช้า 8 โมงจะได้สรุปงานค้าง และได้แจ้งเตือนทันทีเมื่อมีประกาศใหม่ งานส่งตรวจ หรืองานถูกตีกลับ',
+    ] },
+    { key: 'roles', title: 'สิทธิ์ผู้ใช้', steps: [
+      'เจ้าของ / ผู้ดูแล: ตั้งค่าทุกอย่าง เพิ่มผู้ใช้ ดูบันทึกการแก้ไข ตรวจงานทุกลูกค้า และเห็น Dashboard เจ้าของ',
+      'พนักงาน: ทำงานลูกค้า ส่งตรวจ ตรวจงานเฉพาะลูกค้าที่ได้รับมอบหมายเป็นผู้ตรวจ',
+      'เมื่อ Subscription หมดอายุเกินระยะผ่อนผัน ระบบจะเป็นโหมดอ่านอย่างเดียว ยังส่งออกข้อมูลได้',
+    ] },
+    { key: 'faq', title: 'คำถามที่พบบ่อย', tips: [
+      'ลืมรหัสผ่าน: ให้เจ้าของหรือผู้ดูแลรีเซ็ตรหัสให้ที่เมนู ผู้ใช้',
+      'ไม่เห็นเมนูบางอย่าง: แพ็กเกจหรือสิทธิ์ของคุณอาจไม่รวมเมนูนั้น ดูที่เมนู แพ็กเกจของฉัน',
+      'แก้ข้อมูลผิด: ทุกการแก้ไขถูกบันทึกไว้ ผู้ดูแลตรวจย้อนหลังได้ที่ บันทึกการแก้ไข',
+      'สำรองข้อมูล: ผู้ดูแลกดส่งออก ZIP ได้ที่เมนู แพ็กเกจของฉัน',
+    ] },
+  ].filter((x) => x.show !== false) as Sec[];
+  return (
+    <>
+      <PageHead title="คู่มือการใช้งาน" sub="วิธีใช้แต่ละเมนูแบบย่อ กดหัวข้อเพื่อเปิดอ่าน" />
+      <Collapse accordion defaultActiveKey={[manager ? 'start' : 'monthly']} items={secs.map((s) => ({
+        key: s.key,
+        label: <Space wrap><Typography.Text strong>{s.title}</Typography.Text>{s.who && <Tag>{s.who}</Tag>}</Space>,
+        children: (
+          <>
+            {s.steps && <Steps direction="vertical" size="small" current={-1} items={s.steps.map((x) => ({ title: <span style={{ whiteSpace: 'normal', fontWeight: 400 }}>{x}</span>, status: 'wait' as const }))} />}
+            {s.tips && <ul style={{ margin: s.steps ? '8px 0 0' : 0, paddingInlineStart: 20 }}>{s.tips.map((x) => <li key={x}><Typography.Text type="secondary">{x}</Typography.Text></li>)}</ul>}
+          </>
+        ),
+      }))} />
+      <Space style={{ marginTop: 12 }} wrap>
+        <Button onClick={() => nav('/account')}>เปิดการแจ้งเตือนบนมือถือ</Button>
+        {(mods.M4 || mods.M5) && <Button onClick={() => nav('/calendar')}>ไปที่ปฏิทินกำหนดยื่น</Button>}
+      </Space>
+    </>
+  );
+}
