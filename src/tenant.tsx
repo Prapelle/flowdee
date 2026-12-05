@@ -59,6 +59,10 @@ export function TenantApp() {
   const navTo = useNavigate();
   const [unreadNews, setUnreadNews] = useState(0);
   const [sop, setSop] = useState<SopDoc[]>([]);
+  useEffect(() => { // โหลดไฟล์ของหน้าอื่นไว้ล่วงหน้าตอนว่าง → เปลี่ยนหน้าแล้วขึ้นทันที
+    const t = setTimeout(() => { import('./work2'); import('./phase4'); if (mod('M9')) import('./km'); if (mod('M10')) import('./hr'); }, 1500);
+    return () => clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!mod('M9')) return;
     api.get<{ docs: SopDoc[] }>('/km/qa').then((r) => setSop(r.docs)).catch(() => {});
