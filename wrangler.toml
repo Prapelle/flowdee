@@ -14,7 +14,7 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "flowdee"
-database_id = "00000000-0000-0000-0000-000000000000" # แทนด้วย id จริงหลัง `wrangler d1 create flowdee`
+database_id = "54bf6a94-d851-4fcc-b113-b35059645bfd"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
