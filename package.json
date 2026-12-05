@@ -1,0 +1,36 @@
+{
+  "name": "flowdee",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "flowdee - ระบบบริหารสำนักงานบัญชี (เฟส 0: ฐานระบบ SaaS)",
+  "scripts": {
+    "dev:web": "vite",
+    "dev:api": "wrangler dev",
+    "build": "tsc -p tsconfig.web.json --noEmit && vite build",
+    "typecheck": "tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "db:backup": "wrangler d1 export DB --remote --output=backup-$(date +%Y%m%d).sql",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "dependencies": {
+    "@ant-design/icons": "5.6.1",
+    "antd": "5.29.3",
+    "dayjs": "1.11.13",
+    "fflate": "0.8.2",
+    "hono": "4.7.10",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-router-dom": "6.30.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20251014.0",
+    "@types/react": "18.3.23",
+    "@types/react-dom": "18.3.7",
+    "@vitejs/plugin-react": "4.7.0",
+    "typescript": "5.8.3",
+    "vite": "6.4.1",
+    "wrangler": "4.42.0"
+  }
+}

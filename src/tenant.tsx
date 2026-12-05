@@ -1,0 +1,520 @@
+// ฝั่งสำนักงานบัญชี
+import { useCallback, useEffect, useState } from 'react';
+import { Route, Routes, useNavigate } from 'react-router-dom';
+import {
+  Alert, App, Button, Card, Col, Descriptions, Empty, Form, Input, Modal, Popconfirm, Progress, Radio, Row, Select, Space, Switch, Table, Tag, Typography, Upload,
+} from 'antd';
+import {
+  AppstoreOutlined, AuditOutlined, BankOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
+} from '@ant-design/icons';
+import { api, downloadFile } from './api';
+import { useAuth } from './auth';
+import { PageHead, Shell, type NavItem } from './shell';
+import { ChangePasswordForm } from './pages/public';
+import { errMsg, fbytes, fdate, fdatetime, fmoney, roleLabel, showTempPassword, StatusTag } from './ui';
+import { MODULES, STATUS_LABEL } from '../shared/catalog';
+
+function SubscriptionBanner() {
+  const { me } = useAuth();
+  const nav = useNavigate();
+  const t = me?.tenant;
+  if (!t) return null;
+  const s = t.status;
+  const go = <Button size="small" onClick={() => nav('/plan')}>ดูแพ็กเกจ</Button>;
+  if (s.status === 'suspended') return <Alert type="error" banner showIcon message="Subscription ถูกระงับ ระบบเปิดให้ดูและส่งออกข้อมูลได้อย่างเดียว กรุณาติดต่อทีม flowdee เพื่อต่ออายุ" action={go} />;
+  if (s.status === 'grace') return <Alert type="warning" banner showIcon message={`Subscription หมดอายุแล้ว ยังใช้งานได้อีก ${s.graceLeft} วันก่อนถูกระงับ กรุณาต่ออายุ`} action={go} />;
+  if (s.status === 'trial') return <Alert type={s.daysLeft <= 3 ? 'warning' : 'info'} banner showIcon message={`ทดลองใช้ เหลืออีก ${s.daysLeft + 1} วัน (ถึง ${fdate(t.expiresAt)})`} action={go} />;
+  if (s.expiring) return <Alert type={s.daysLeft <= 7 ? 'warning' : 'info'} banner showIcon message={`Subscription เหลืออีก ${s.daysLeft + 1} วัน (ถึง ${fdate(t.expiresAt)})`} action={go} />;
+  return null;
+}
+
+export function TenantApp() {
+  const { me } = useAuth();
+  const manager = me?.tenant?.role === 'owner' || me?.tenant?.role === 'admin';
+  const items: NavItem[] = [
+    { key: '/', label: 'หน้าแรก', icon: <AppstoreOutlined /> },
+    { key: '/files', label: 'ไฟล์เอกสาร', icon: <FileOutlined /> },
+    { key: '/users', label: 'ผู้ใช้', icon: <TeamOutlined /> },
+    { key: '/firms', label: 'บ.บัญชี', icon: <BankOutlined /> },
+    { key: '/audit', label: 'บันทึกการแก้ไข', icon: <AuditOutlined />, hidden: !manager },
+    { key: '/plan', label: 'แพ็กเกจของฉัน', icon: <CrownOutlined /> },
+    { key: '/account', label: 'บัญชีของฉัน', icon: <SettingOutlined /> },
+  ];
+  return (
+    <Shell items={items} title="ระบบบริหารงานสำนักงานบัญชี" banner={<SubscriptionBanner />}>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/files" element={<Files />} />
+        <Route path="/users" element={<Users />} />
+        <Route path="/firms" element={<Firms />} />
+        <Route path="/audit" element={<Audit />} />
+        <Route path="/plan" element={<Plan />} />
+        <Route path="/account" element={<Account />} />
+        <Route path="*" element={<Empty description="ไม่พบหน้านี้" />} />
+      </Routes>
+    </Shell>
+  );
+}
+
+function useLoad<T>(path: string) {
+  const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState(true);
+  const { message } = App.useApp();
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setData(await api.get<T>(path));
+    } catch (e) {
+      message.error(errMsg(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [path, message]);
+  useEffect(() => { load(); }, [load]);
+  return { data, loading, reload: load };
+}
+
+const useCanWrite = () => {
+  const { me } = useAuth();
+  return !!me?.tenant?.status.canWrite;
+};
+const useManager = () => {
+  const { me } = useAuth();
+  return me?.tenant?.role === 'owner' || me?.tenant?.role === 'admin';
+};
+
+/* ---------------- หน้าแรก ---------------- */
+function Home() {
+  const { me } = useAuth();
+  const t = me!.tenant!;
+  return (
+    <>
+      <PageHead title={`สวัสดี ${me!.user.name}`} sub={`${t.name} · แพ็กเกจ ${t.plan.name}`} />
+      <Alert
+        type="info" showIcon style={{ marginBottom: 20 }}
+        message="flowdee เฟส 0: ฐานระบบพร้อมแล้ว"
+        description="ตอนนี้ใช้งานได้: ผู้ใช้และสิทธิ์, บ.บัญชี, ไฟล์เอกสาร, บันทึกการแก้ไข และแพ็กเกจ โมดูลงานบัญชี (รับ-ส่งเอกสาร งานภาษีรายเดือน ปิดงบ) จะเปิดในเฟส 1"
+      />
+      <Card title="โมดูลในแพ็กเกจของคุณ">
+        <Row gutter={[12, 12]}>
+          {MODULES.map((m) => {
+            const on = t.modules[m.id];
+            return (
+              <Col xs={24} sm={12} lg={8} key={m.id}>
+                <Card size="small" style={{ height: '100%', opacity: on ? 1 : 0.6 }}>
+                  <Space direction="vertical" size={4}>
+                    <Typography.Text strong>{m.id} · {m.name}</Typography.Text>
+                    <Space size={4} wrap>
+                      {on ? <Tag color="green">เปิดในแพ็กเกจ</Tag> : <Tag>ไม่อยู่ในแพ็กเกจ</Tag>}
+                      <Tag color="default">เปิดใช้เฟส {m.phase}</Tag>
+                    </Space>
+                  </Space>
+                </Card>
+              </Col>
+            );
+          })}
+        </Row>
+      </Card>
+    </>
+  );
+}
+
+/* ---------------- ไฟล์ ---------------- */
+interface FileItem { id: string; name: string; size: number; content_type: string; category: string | null; uploaded_by: string; created_at: string }
+const FILE_CATS = ['เอกสารบริษัท', 'ภาษีมูลค่าเพิ่ม', 'Bank Statement', 'ภาษีหัก ณ ที่จ่าย', 'ใบสำคัญรับ-จ่าย', 'ประกันสังคม', 'งบการเงิน', 'อื่นๆ'];
+
+function Files() {
+  const { data, loading, reload } = useLoad<{ files: FileItem[] }>('/app/files');
+  const { me } = useAuth();
+  const { message } = App.useApp();
+  const canWrite = useCanWrite();
+  const manager = useManager();
+  const [cat, setCat] = useState<string>('อื่นๆ');
+  const [q, setQ] = useState('');
+  const list = (data?.files ?? []).filter((f) => !q || f.name.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <>
+      <PageHead
+        title="ไฟล์เอกสาร" sub="ไฟล์เปิดได้เฉพาะผู้ใช้ในสำนักงานที่เข้าสู่ระบบแล้ว"
+        extra={<>
+          <Input.Search placeholder="ค้นหาชื่อไฟล์" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} />
+          <Select value={cat} onChange={setCat} options={FILE_CATS.map((c) => ({ value: c, label: c }))} style={{ width: 170 }} disabled={!canWrite} />
+          <Upload
+            multiple showUploadList={false} disabled={!canWrite}
+            customRequest={async ({ file, onSuccess, onError }) => {
+              const fd = new FormData();
+              fd.append('file', file as Blob);
+              fd.append('category', cat);
+              try {
+                await api.upload('/app/files', fd);
+                onSuccess?.({});
+                message.success(`อัปโหลด ${(file as File).name} แล้ว`);
+                reload();
+              } catch (e) {
+                onError?.(e as Error);
+                message.error(errMsg(e));
+              }
+            }}
+          >
+            <Button type="primary" icon={<UploadOutlined />} disabled={!canWrite}>อัปโหลด</Button>
+          </Upload>
+        </>}
+      />
+      <Card styles={{ body: { padding: 0 } }}>
+        <Table
+          rowKey="id" loading={loading} dataSource={list} scroll={{ x: 720 }} pagination={{ pageSize: 20, hideOnSinglePage: true }}
+          locale={{ emptyText: <Empty description="ยังไม่มีไฟล์" /> }}
+          columns={[
+            { title: 'ชื่อไฟล์', dataIndex: 'name', render: (v) => <Typography.Text strong>{v}</Typography.Text> },
+            { title: 'หมวด', dataIndex: 'category', render: (v) => (v ? <Tag>{v}</Tag> : '–'), filters: FILE_CATS.map((c) => ({ text: c, value: c })), onFilter: (v, r) => r.category === v },
+            { title: 'ขนาด', dataIndex: 'size', align: 'right', render: fbytes },
+            { title: 'อัปโหลดโดย', dataIndex: 'uploaded_by' },
+            { title: 'วันที่', dataIndex: 'created_at', render: fdatetime },
+            {
+              title: '', key: 'a', align: 'right',
+              render: (_, f) => (
+                <Space>
+                  <Button size="small" icon={<DownloadOutlined />} onClick={() => downloadFile('/app/files/' + f.id, f.name).catch((e) => message.error(errMsg(e)))}>ดาวน์โหลด</Button>
+                  {canWrite && (manager || f.uploaded_by === me?.user.email) && (
+                    <Popconfirm title="ลบไฟล์นี้?" okText="ลบ" cancelText="ยกเลิก" onConfirm={async () => { await api.del('/app/files/' + f.id); message.success('ลบแล้ว'); reload(); }}>
+                      <Button size="small" danger icon={<DeleteOutlined />} aria-label="ลบ" />
+                    </Popconfirm>
+                  )}
+                </Space>
+              ),
+            },
+          ]}
+        />
+      </Card>
+    </>
+  );
+}
+
+/* ---------------- ผู้ใช้ ---------------- */
+interface UserItem { id: string; email: string; name: string; role: string; active: boolean; mustChangePassword: boolean; last_login_at: string | null }
+
+function Users() {
+  const { data, loading, reload } = useLoad<{ users: UserItem[] }>('/app/users');
+  const plan = useLoad<any>('/app/overview');
+  const { me } = useAuth();
+  const { message } = App.useApp();
+  const isMgr = useManager();
+  const canW = useCanWrite();
+  const manager = isMgr && canW;
+  const isOwner = me?.tenant?.role === 'owner';
+  const [open, setOpen] = useState(false);
+  const [form] = Form.useForm();
+  const active = data?.users.filter((u) => u.active).length ?? 0;
+  const max = plan.data?.limits.max_users ?? 0;
+
+  const add = async () => {
+    const v = await form.validateFields();
+    try {
+      const r = await api.post('/app/users', v);
+      setOpen(false);
+      form.resetFields();
+      showTempPassword(v.email, r.tempPassword);
+      reload();
+      plan.reload();
+    } catch (e) {
+      message.error(errMsg(e));
+    }
+  };
+  const patch = async (u: UserItem, body: Record<string, unknown>) => {
+    try {
+      await api.patch('/app/users/' + u.id, body);
+      reload();
+      plan.reload();
+    } catch (e) {
+      message.error(errMsg(e));
+    }
+  };
+  const reset = async (u: UserItem) => {
+    try {
+      const r = await api.post(`/app/users/${u.id}/reset-password`);
+      showTempPassword(u.email, r.tempPassword, 'รีเซ็ตรหัสผ่านแล้ว');
+    } catch (e) {
+      message.error(errMsg(e));
+    }
+  };
+
+  return (
+    <>
+      <PageHead
+        title="ผู้ใช้" sub={max ? `ใช้ ${active} จาก ${max} คนในแพ็กเกจ` : undefined}
+        extra={manager && <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)} disabled={active >= max}>เพิ่มผู้ใช้</Button>}
+      />
+      <Card styles={{ body: { padding: 0 } }}>
+        <Table
+          rowKey="id" loading={loading} dataSource={data?.users} pagination={false} scroll={{ x: 760 }}
+          columns={[
+            { title: 'ชื่อ', dataIndex: 'name', render: (v: any, u: any) => <Space direction="vertical" size={0}><Typography.Text strong>{v}</Typography.Text><Typography.Text type="secondary" style={{ fontSize: 12 }}>{u.email}</Typography.Text></Space> },
+            {
+              title: 'บทบาท', dataIndex: 'role',
+              render: (v: any, u: any) => manager && u.role !== 'owner' && u.id !== me?.user.id
+                ? <Select size="small" value={v} style={{ width: 120 }} onChange={(role) => patch(u, { role })} options={[{ value: 'admin', label: roleLabel('admin') }, { value: 'staff', label: roleLabel('staff') }]} />
+                : <Tag color={v === 'owner' ? 'gold' : v === 'admin' ? 'blue' : 'default'}>{roleLabel(v)}</Tag>,
+            },
+            { title: 'เข้าใช้ล่าสุด', dataIndex: 'last_login_at', render: (v: any, u: any) => (u.mustChangePassword ? <Tag color="orange">ยังไม่ได้ตั้งรหัสผ่าน</Tag> : fdatetime(v)) },
+            {
+              title: 'ใช้งาน', dataIndex: 'active',
+              render: (v: any, u: any) => <Switch checked={v} disabled={!manager || u.role === 'owner' || u.id === me?.user.id} onChange={(active) => patch(u, { active })} />,
+            },
+            {
+              title: '', key: 'a', align: 'right',
+              render: (_: unknown, u: any) => manager && (u.role !== 'owner' || isOwner) && u.id !== me?.user.id && (
+                <Popconfirm title={`รีเซ็ตรหัสผ่านของ ${u.name}?`} description="ผู้ใช้จะถูกออกจากระบบ และต้องตั้งรหัสใหม่" okText="รีเซ็ต" cancelText="ยกเลิก" onConfirm={() => reset(u)}>
+                  <Button size="small" icon={<KeyOutlined />}>รีเซ็ตรหัสผ่าน</Button>
+                </Popconfirm>
+              ),
+            },
+          ]}
+        />
+      </Card>
+      <Modal title="เพิ่มผู้ใช้" open={open} onOk={add} onCancel={() => setOpen(false)} okText="สร้างบัญชี" cancelText="ยกเลิก" destroyOnClose>
+        <Form form={form} layout="vertical" initialValues={{ role: 'staff' }} requiredMark={false}>
+          <Form.Item name="name" label="ชื่อ" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input /></Form.Item>
+          <Form.Item name="email" label="อีเมล (ใช้เข้าสู่ระบบ)" rules={[{ required: true, type: 'email', message: 'กรอกอีเมลให้ถูกต้อง' }]}><Input /></Form.Item>
+          <Form.Item name="role" label="บทบาท" extra="ผู้ดูแล: จัดการผู้ใช้ บ.บัญชี และดูบันทึกการแก้ไขได้ · พนักงาน: ทำงานประจำวัน">
+            <Radio.Group options={[{ value: 'staff', label: roleLabel('staff') }, { value: 'admin', label: roleLabel('admin') }]} />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </>
+  );
+}
+
+/* ---------------- บ.บัญชี ---------------- */
+interface Firm { id: string; name: string; short_name: string; tax_id: string | null; address: string | null }
+
+function Firms() {
+  const { data, loading, reload } = useLoad<{ firms: Firm[] }>('/app/firms');
+  const plan = useLoad<any>('/app/overview');
+  const { message } = App.useApp();
+  const isMgr = useManager();
+  const canW = useCanWrite();
+  const manager = isMgr && canW;
+  const [edit, setEdit] = useState<Firm | 'new' | null>(null);
+  const [form] = Form.useForm();
+  const max = plan.data?.limits.max_firms ?? 0;
+  const count = data?.firms.length ?? 0;
+
+  const openEdit = (f: Firm | 'new') => {
+    setEdit(f);
+    form.setFieldsValue(f === 'new' ? { name: '', short_name: '', tax_id: '', address: '' } : f);
+  };
+  const save = async () => {
+    const v = await form.validateFields();
+    try {
+      if (edit === 'new') await api.post('/app/firms', v);
+      else await api.put('/app/firms/' + (edit as Firm).id, v);
+      setEdit(null);
+      message.success('บันทึกแล้ว');
+      reload();
+    } catch (e) {
+      message.error(errMsg(e));
+    }
+  };
+  return (
+    <>
+      <PageHead
+        title="บ.บัญชี" sub={`บริษัทที่ออกเอกสารภายใต้บัญชีนี้ · ใช้ ${count} จาก ${max} แห่ง`}
+        extra={manager && <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')} disabled={count >= max}>เพิ่ม บ.บัญชี</Button>}
+      />
+      {count >= max && max > 0 && <Alert type="info" showIcon style={{ marginBottom: 16 }} message="ครบจำนวน บ.บัญชีในแพ็กเกจแล้ว ติดต่อทีม flowdee เพื่อเพิ่มโควต้า" />}
+      <Card styles={{ body: { padding: 0 } }}>
+        <Table
+          rowKey="id" loading={loading} dataSource={data?.firms} pagination={false} scroll={{ x: 640 }}
+          columns={[
+            { title: 'ชื่อ', dataIndex: 'name', render: (v, f) => <Space direction="vertical" size={0}><Typography.Text strong>{v}</Typography.Text><Typography.Text type="secondary" style={{ fontSize: 12 }}>ชื่อย่อ {f.short_name}</Typography.Text></Space> },
+            { title: 'เลขผู้เสียภาษี', dataIndex: 'tax_id', render: (v) => v || '–' },
+            { title: 'ที่อยู่', dataIndex: 'address', render: (v) => v || '–' },
+            {
+              title: '', key: 'a', align: 'right',
+              render: (_, f) => manager && (
+                <Space>
+                  <Button size="small" onClick={() => openEdit(f)}>แก้ไข</Button>
+                  {count > 1 && (
+                    <Popconfirm title={`ลบ ${f.name}?`} okText="ลบ" cancelText="ยกเลิก" onConfirm={async () => { try { await api.del('/app/firms/' + f.id); reload(); } catch (e) { message.error(errMsg(e)); } }}>
+                      <Button size="small" danger icon={<DeleteOutlined />} aria-label="ลบ" />
+                    </Popconfirm>
+                  )}
+                </Space>
+              ),
+            },
+          ]}
+        />
+      </Card>
+      <Modal title={edit === 'new' ? 'เพิ่ม บ.บัญชี' : 'แก้ไข บ.บัญชี'} open={!!edit} onOk={save} onCancel={() => setEdit(null)} okText="บันทึก" cancelText="ยกเลิก">
+        <Form form={form} layout="vertical" requiredMark={false}>
+          <Form.Item name="name" label="ชื่อบริษัท" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input placeholder="บริษัท ... จำกัด" /></Form.Item>
+          <Form.Item name="short_name" label="ชื่อย่อ (แสดงในเมนูและตาราง)"><Input /></Form.Item>
+          <Form.Item name="tax_id" label="เลขประจำตัวผู้เสียภาษี" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]}><Input inputMode="numeric" maxLength={13} /></Form.Item>
+          <Form.Item name="address" label="ที่อยู่ (ใช้บนหัวเอกสาร)"><Input.TextArea rows={2} /></Form.Item>
+        </Form>
+      </Modal>
+    </>
+  );
+}
+
+/* ---------------- บันทึกการแก้ไข ---------------- */
+const ACTION_LABEL: Record<string, string> = {
+  'auth.login': 'เข้าสู่ระบบ', 'auth.change_password': 'เปลี่ยนรหัสผ่าน', 'user.create': 'เพิ่มผู้ใช้', 'user.update': 'แก้ไขผู้ใช้', 'user.reset_password': 'รีเซ็ตรหัสผ่าน',
+  'firm.create': 'เพิ่ม บ.บัญชี', 'firm.update': 'แก้ไข บ.บัญชี', 'firm.delete': 'ลบ บ.บัญชี', 'file.upload': 'อัปโหลดไฟล์', 'file.delete': 'ลบไฟล์', 'data.export': 'ส่งออกข้อมูล',
+  'support.grant': 'อนุญาตทีม flowdee เข้าดู', 'support.revoke': 'ยกเลิกสิทธิ์ทีม flowdee', 'support.stop': 'ทีม flowdee ออกจากการเข้าดู',
+  'subscription.status': 'สถานะ Subscription เปลี่ยน', 'subscription.notice': 'แจ้งเตือนใกล้หมดอายุ',
+  'admin.tenant.create': 'ทีม flowdee สร้างสำนักงาน', 'admin.tenant.update': 'ทีม flowdee แก้ไขแพ็กเกจ/วันที่', 'admin.tenant.extend': 'ต่ออายุ', 'admin.tenant.suspend': 'ทีม flowdee ระงับ', 'admin.tenant.resume': 'ทีม flowdee เปิดใช้งาน',
+  'admin.tenant.cancel': 'ยกเลิก', 'admin.tenant.module': 'ทีม flowdee เปิด/ปิดโมดูล', 'admin.tenant.payment': 'บันทึกการชำระ', 'admin.tenant.reset_password': 'ทีม flowdee รีเซ็ตรหัสผ่าน', 'admin.support.start': 'ทีม flowdee เริ่มเข้าดู',
+};
+export const actionLabel = (a: string) => ACTION_LABEL[a] ?? a;
+
+export function AuditTable({ rows, loading, showTenant }: { rows?: any[]; loading?: boolean; showTenant?: boolean }) {
+  return (
+    <Table
+      rowKey="id" loading={loading} dataSource={rows} size="small" scroll={{ x: 800 }} pagination={{ pageSize: 30, hideOnSinglePage: true }}
+      columns={[
+        { title: 'เวลา', dataIndex: 'created_at', render: fdatetime, width: 150 },
+        ...(showTenant ? [{ title: 'สำนักงาน', dataIndex: 'tenant_name', render: (v: string) => v || '–' }] : []),
+        { title: 'ผู้ทำ', dataIndex: 'actor', render: (v, r) => <>{v}{r.impersonator && r.impersonator !== v && <Tag color="orange" style={{ marginLeft: 6 }}>เข้าดูแทน</Tag>}</> },
+        { title: 'รายการ', dataIndex: 'action', render: actionLabel },
+        { title: 'เป้าหมาย', dataIndex: 'target', render: (v) => v || '–' },
+        {
+          title: 'รายละเอียด', dataIndex: 'detail',
+          render: (v) => (v ? <Typography.Text type="secondary" style={{ fontSize: 12, fontFamily: 'monospace' }} ellipsis={{ tooltip: v }}>{v}</Typography.Text> : ''),
+        },
+      ]}
+    />
+  );
+}
+
+function Audit() {
+  const { data, loading } = useLoad<{ audit: any[] }>('/app/audit');
+  return (
+    <>
+      <PageHead title="บันทึกการแก้ไข" sub="ใครทำอะไรเมื่อไร ในสำนักงานนี้ (ล่าสุด 300 รายการ)" />
+      <Card styles={{ body: { padding: 0 } }}><AuditTable rows={data?.audit} loading={loading} /></Card>
+    </>
+  );
+}
+
+/* ---------------- แพ็กเกจของฉัน ---------------- */
+function Plan() {
+  const { data, loading, reload } = useLoad<any>('/app/overview');
+  const { refresh } = useAuth();
+  const { message } = App.useApp();
+  const [exporting, setExporting] = useState(false);
+  if (loading || !data) return <Card loading />;
+  const { status, limits, usage } = data;
+  const manager = data.role === 'owner' || data.role === 'admin';
+  const pct = (a: number, b: number) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0);
+  const storeMb = usage.storage_bytes / 1048576;
+
+  const doExport = async () => {
+    setExporting(true);
+    try {
+      await downloadFile('/app/export', 'flowdee-export.zip');
+    } catch (e) {
+      message.error(errMsg(e));
+    } finally {
+      setExporting(false);
+    }
+  };
+  const support = async (hours: number) => {
+    try {
+      await api.post('/app/support-access', { hours });
+      message.success(hours ? `อนุญาตให้ทีม flowdee เข้าดูได้ ${hours} ชั่วโมง` : 'ยกเลิกสิทธิ์แล้ว');
+      reload();
+      refresh();
+    } catch (e) {
+      message.error(errMsg(e));
+    }
+  };
+
+  return (
+    <>
+      <PageHead title="แพ็กเกจของฉัน" sub={data.tenant.name} />
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={12}>
+          <Card title="Subscription" style={{ height: '100%' }}>
+            <Descriptions column={1} size="small" labelStyle={{ width: 140 }}>
+              <Descriptions.Item label="แพ็กเกจ"><Typography.Text strong>{data.plan.name}</Typography.Text>{data.tenant.is_trial && <Tag color="blue" style={{ marginLeft: 8 }}>ทดลองใช้</Tag>}</Descriptions.Item>
+              <Descriptions.Item label="สถานะ"><StatusTag status={status.status} expiring={status.expiring} /></Descriptions.Item>
+              <Descriptions.Item label="เริ่มใช้">{fdate(data.tenant.starts_at)}</Descriptions.Item>
+              <Descriptions.Item label="ใช้ได้ถึง">{fdate(data.tenant.expires_at)}{status.daysLeft >= 0 && <Typography.Text type="secondary">{' '}(อีก {status.daysLeft + 1} วัน)</Typography.Text>}</Descriptions.Item>
+              <Descriptions.Item label="ระยะผ่อนผัน">{data.tenant.grace_days} วันหลังหมดอายุ</Descriptions.Item>
+            </Descriptions>
+            <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0, fontSize: 13 }}>
+              ต่ออายุหรือเปลี่ยนแพ็กเกจ ติดต่อทีม flowdee · เมื่อหมดอายุและพ้นระยะผ่อนผัน ระบบจะเปิดให้อ่านและส่งออกข้อมูลได้อย่างเดียว
+            </Typography.Paragraph>
+          </Card>
+        </Col>
+        <Col xs={24} lg={12}>
+          <Card title="การใช้งานเทียบโควต้า" style={{ height: '100%' }}>
+            <Space direction="vertical" style={{ width: '100%' }} size={14}>
+              <div><Typography.Text>ผู้ใช้ {usage.users} / {limits.max_users} คน</Typography.Text><Progress percent={pct(usage.users, limits.max_users)} showInfo={false} /></div>
+              <div><Typography.Text>บ.บัญชี {usage.firms} / {limits.max_firms} แห่ง</Typography.Text><Progress percent={pct(usage.firms, limits.max_firms)} showInfo={false} /></div>
+              <div><Typography.Text>พื้นที่ไฟล์ {storeMb.toFixed(1)} / {limits.storage_mb.toLocaleString()} MB</Typography.Text><Progress percent={pct(storeMb, limits.storage_mb)} showInfo={false} /></div>
+              <Typography.Text type="secondary" style={{ fontSize: 13 }}>บริษัทลูกค้าสูงสุด {limits.max_clients.toLocaleString()} ราย (เริ่มใช้ในเฟส 1)</Typography.Text>
+            </Space>
+          </Card>
+        </Col>
+        {manager && (
+          <Col xs={24} lg={12}>
+            <Card title="ส่งออกข้อมูลทั้งหมด" style={{ height: '100%' }}>
+              <Typography.Paragraph>ดาวน์โหลดข้อมูลของสำนักงานเป็นไฟล์ ZIP (ข้อมูลเป็น JSON และไฟล์เอกสารทั้งหมด) ใช้ได้เสมอแม้ Subscription ถูกระงับ</Typography.Paragraph>
+              <Button icon={<CloudDownloadOutlined />} loading={exporting} onClick={doExport}>ส่งออกข้อมูล</Button>
+            </Card>
+          </Col>
+        )}
+        {data.role === 'owner' && (
+          <Col xs={24} lg={12}>
+            <Card title="ให้ทีม flowdee ช่วยดูปัญหา" style={{ height: '100%' }}>
+              <Typography.Paragraph>
+                อนุญาตให้ทีม flowdee เข้าดูระบบของสำนักงานชั่วคราวเพื่อช่วยแก้ปัญหา ทุกการกระทำถูกบันทึก
+                {data.supportAccessUntil && <><br /><Typography.Text type="warning">อนุญาตอยู่ถึง {fdatetime(data.supportAccessUntil)}</Typography.Text></>}
+              </Typography.Paragraph>
+              <Space wrap>
+                <Button onClick={() => support(24)}>อนุญาต 24 ชั่วโมง</Button>
+                <Button onClick={() => support(72)}>อนุญาต 3 วัน</Button>
+                {data.supportAccessUntil && <Button danger onClick={() => support(0)}>ยกเลิกสิทธิ์</Button>}
+              </Space>
+            </Card>
+          </Col>
+        )}
+        {manager && data.payments.length > 0 && (
+          <Col xs={24}>
+            <Card title="ประวัติการชำระ" styles={{ body: { padding: 0 } }}>
+              <Table rowKey="id" dataSource={data.payments} pagination={false} size="small" scroll={{ x: 560 }}
+                columns={[
+                  { title: 'วันที่ชำระ', dataIndex: 'paid_at', render: fdate },
+                  { title: 'จำนวน', dataIndex: 'amount', align: 'right', render: fmoney },
+                  { title: 'ช่วงที่ครอบคลุม', key: 'p', render: (_: unknown, p: any) => (p.period_from ? `${fdate(p.period_from)} – ${fdate(p.period_to)}` : '–') },
+                  { title: 'ช่องทาง', dataIndex: 'method', render: (v) => v || '–' },
+                ]} />
+            </Card>
+          </Col>
+        )}
+      </Row>
+    </>
+  );
+}
+
+/* ---------------- บัญชีของฉัน ---------------- */
+function Account() {
+  const { me } = useAuth();
+  return (
+    <>
+      <PageHead title="บัญชีของฉัน" />
+      <Card title="ข้อมูล" style={{ marginBottom: 16 }}>
+        <Descriptions column={1} size="small" labelStyle={{ width: 120 }}>
+          <Descriptions.Item label="ชื่อ">{me?.user.name}</Descriptions.Item>
+          <Descriptions.Item label="อีเมล">{me?.user.email}</Descriptions.Item>
+          <Descriptions.Item label="บทบาท">{roleLabel(me?.tenant?.role ?? '')}</Descriptions.Item>
+          <Descriptions.Item label="สถานะสำนักงาน">{me?.tenant && STATUS_LABEL[me.tenant.status.status]}</Descriptions.Item>
+        </Descriptions>
+      </Card>
+      {!me?.impersonator && <Card title="เปลี่ยนรหัสผ่าน"><ChangePasswordForm /></Card>}
+    </>
+  );
+}
+

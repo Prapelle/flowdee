@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+*.sql.bak
+backup-*.sql
+.ui-shots/
+.wrangler-dev.log

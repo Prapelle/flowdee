@@ -1,0 +1,32 @@
+# flowdee — Cloudflare Workers + D1 + R2
+# ย้ายบัญชี Cloudflare: สร้าง D1/R2 ใหม่ในบัญชีปลายทาง แล้วแก้ database_id ด้านล่าง (ดู docs/DEPLOY.md)
+name = "flowdee"
+main = "worker/index.ts"
+compatibility_date = "2025-10-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "flowdee"
+database_id = "00000000-0000-0000-0000-000000000000" # แทนด้วย id จริงหลัง `wrangler d1 create flowdee`
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "flowdee-files"
+
+[triggers]
+# 17:05 UTC = 00:05 น. เวลาไทย: อัปเดตสถานะ Subscription รายวัน
+crons = ["5 17 * * *"]
+
+[vars]
+APP_NAME = "flowdee"
+APP_URL = "http://localhost:8787"
+# ค่าลับตั้งด้วย `wrangler secret put` (ห้ามใส่ในไฟล์นี้):
+#   SETUP_TOKEN  - ใช้ครั้งเดียวตอนสร้าง Super Admin คนแรก
