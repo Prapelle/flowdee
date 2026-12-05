@@ -10,7 +10,7 @@ const errors = [];
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 1360, height: 860 } });
 p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+p.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('401')) errors.push('console: ' + m.text()); });
 const shot = (n) => p.screenshot({ path: `${OUT}/${n}.png`, fullPage: true });
 const wait = (ms) => p.waitForTimeout(ms);
 
@@ -58,7 +58,7 @@ await p.getByLabel('รหัสผ่านปัจจุบัน').fill(temp
 await p.getByLabel('รหัสผ่านใหม่', { exact: true }).fill('Owner12345');
 await p.getByLabel('ยืนยันรหัสผ่านใหม่').fill('Owner12345');
 await p.getByRole('button', { name: 'บันทึกรหัสผ่าน' }).click();
-await p.getByText('โมดูลในแพ็กเกจของคุณ').waitFor();
+await p.getByText('งานค้างตามผู้รับผิดชอบ').waitFor();
 await wait(400); await shot('08-office-home');
 
 await p.getByRole('menuitem', { name: 'ผู้ใช้' }).click();

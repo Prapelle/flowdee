@@ -11,14 +11,15 @@ import { api, downloadFile } from './api';
 import { useAuth } from './auth';
 import { PageHead } from './shell';
 import { firmShort, reloadMeta, useCanWrite, useFirm, useFirmPath, useLoad, useManager, useMeta, useModule, userName } from './hooks';
-import { copyText, errMsg, fbytes, fdate, fdatetime } from './ui';
+import { copyText, errMsg, fbytes, fdate, fdatetime, FormModal, ThDate } from './ui';
 import { downloadCsv, readTable } from './xlsx';
 import {
   baht, CLIENT_PREFIXES, clientName, FILE_CATS, FORMS, missingMessage, mTone, periodLabel, RESETS, thDate,
 } from '../shared/accounting';
 import { FormCell, GroupsPanel, MonthlyDrawer, MonthlyStatusTag, ReceiptModal, ReceiptTable, StepsEditor } from './work2';
 
-export const TONE_COLOR = { good: 'green', office: 'gold', customer: 'blue', idle: 'default' } as const;
+// สีตาม mockup: รอลูกค้า = เหลือง, รอสำนักงาน = ฟ้า
+export const TONE_COLOR = { good: 'green', office: 'blue', customer: 'gold', idle: 'default' } as const;
 const toSatang = (v: number | null | undefined) => Math.round((v ?? 0) * 100);
 const fromSatang = (v: number) => v / 100;
 
@@ -181,7 +182,7 @@ export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: C
   const watchFirm = Form.useWatch('firm_id', form);
   return (
     <Form
-      form={form} layout="vertical" onFinish={save} requiredMark="optional"
+      form={form} layout="vertical" onFinish={save}
       initialValues={initial
         ? { ...initial, fee: fromSatang(initial.fee), wht3: !!initial.wht3, fy_end: dayjs(`2000-${initial.fy_end}`), group_id: groupId ?? '' }
         : { prefix: 'บจก.', firm_id: firm || meta?.firms[0]?.id, owner_id: me?.user.id, pay_by: 'self', wht3: true, fee: 0, fy_end: dayjs('2000-12-31'), group_id: '' }}
@@ -384,7 +385,7 @@ function CommentBox({ clientId, onDone }: { clientId: string; onDone: () => void
             <Button size="small" icon={<PaperClipOutlined />} disabled={!canWrite}>แนบไฟล์/รูป</Button>
           </Upload>
           <Button size="small" type={follow ? 'primary' : 'default'} ghost={follow} onClick={() => setFollow(!follow)} disabled={!canWrite} aria-pressed={follow}>ติดตาม</Button>
-          {follow && <DatePicker size="small" value={fdate} onChange={(d) => d && setFdate(d)} format="D MMM BBBB" allowClear={false} aria-label="วันที่แจ้งเตือนติดตาม" />}
+          {follow && <ThDate size="small" value={fdate} onChange={(d) => d && setFdate(d as dayjs.Dayjs)} allowClear={false} aria-label="วันที่แจ้งเตือนติดตาม" />}
         </Space>
         <Button type="primary" size="small" icon={<SendOutlined />} onClick={send} loading={saving} disabled={!canWrite}>บันทึก</Button>
       </Space>
@@ -610,7 +611,6 @@ export function ClientProfile() {
 /* ====================== เอกสารค้าง (ใช้ทั้งใน Profile และหน้ารับ-ส่ง) ====================== */
 export function MissingTable({ rows, onChange, hideClient, clientId, clients }: { rows: any[]; onChange: () => void; hideClient?: boolean; clientId?: string; clients?: ClientRow[] }) {
   const meta = useMeta();
-  const [form] = Form.useForm();
   const [adding, setAdding] = useState(false);
   const { message } = App.useApp();
   const canWrite = useCanWrite();
@@ -638,22 +638,26 @@ export function MissingTable({ rows, onChange, hideClient, clientId, clients }: 
           { title: 'บันทึกโดย', dataIndex: 'created_by', responsive: ['lg'] },
           { title: '', key: 'x', width: 44, render: (_: unknown, m: any) => canWrite && <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => del(m)} aria-label="ลบ" /> },
         ]} />
-      <Modal open={adding} title="เพิ่มรายการเอกสารที่ขาด" onCancel={() => setAdding(false)} onOk={() => form.submit()} okText="เพิ่มรายการ" cancelText="ยกเลิก" destroyOnClose>
-        <Form form={form} layout="vertical" onFinish={add} preserve={false} initialValues={{ period: dayjs((meta?.defaultPeriod ?? dayjs().format('YYYY-MM')) + '-01'), due_date: dayjs(meta?.today).add(7, 'day') }}>
-          {!clientId && <Form.Item name="client_id" label="บริษัท" rules={[{ required: true, message: 'เลือกบริษัท' }]}><Select showSearch optionFilterProp="label" options={clients?.filter((c) => c.active).map((c) => ({ value: c.id, label: clientName(c) }))} /></Form.Item>}
-          <Form.Item name="item" label="รายการเอกสาร" rules={[{ required: true, message: 'กรอกรายการ' }]}><Input placeholder="เช่น ใบกำกับภาษีซื้อ ร้าน ก." /></Form.Item>
-          <Space wrap>
-            <Form.Item name="period" label="งวด"><DatePicker picker="month" format="MMM BBBB" /></Form.Item>
-            <Form.Item name="due_date" label="กำหนดส่ง"><DatePicker format="D MMM BBBB" /></Form.Item>
-            <Form.Item name="ref" label="อ้างอิง (ถ้ามี)"><Input placeholder="เลขที่ใบรับ" /></Form.Item>
-          </Space>
-        </Form>
-      </Modal>
+      <FormModal open={adding} title="เพิ่มรายการเอกสารที่ขาด" onCancel={() => setAdding(false)} onFinish={add} okText="เพิ่มรายการ"
+        initialValues={{ period: dayjs((meta?.defaultPeriod ?? dayjs().format('YYYY-MM')) + '-01'), due_date: dayjs(meta?.today).add(7, 'day') }}>
+        {!clientId && <Form.Item name="client_id" label="บริษัท" rules={[{ required: true, message: 'เลือกบริษัท' }]}><Select showSearch optionFilterProp="label" options={clients?.filter((c) => c.active).map((c) => ({ value: c.id, label: clientName(c) }))} /></Form.Item>}
+        <Form.Item name="item" label="รายการเอกสาร" rules={[{ required: true, message: 'กรอกรายการ' }]}><Input placeholder="เช่น ใบกำกับภาษีซื้อ ร้าน ก." /></Form.Item>
+        <Space wrap>
+          <Form.Item name="period" label="งวด"><DatePicker picker="month" format="MMM BBBB" /></Form.Item>
+          <Form.Item name="due_date" label="กำหนดส่ง"><ThDate /></Form.Item>
+          <Form.Item name="ref" label="อ้างอิง (ถ้ามี)"><Input placeholder="เลขที่ใบรับ" /></Form.Item>
+        </Space>
+      </FormModal>
     </>
   );
 }
 
 /* ====================== ตั้งค่างานบัญชี ====================== */
+function SeriesPreview({ preview }: { preview: (p: string, fmt: string, n: number) => string }) {
+  const f = Form.useFormInstance();
+  const v = Form.useWatch([], f);
+  return <><Typography.Text type="secondary">ตัวอย่าง: </Typography.Text><Typography.Text code>{preview(v?.prefix, v?.fmt, v?.next)}</Typography.Text></>;
+}
 export function Settings() {
   const manager = useManager();
   const canWrite = useCanWrite() && manager;
@@ -664,8 +668,6 @@ export function Settings() {
   const { message } = App.useApp();
   const [editS, setEditS] = useState<any | null>(null);
   const [editA, setEditA] = useState<any | null>(null);
-  const [fs] = Form.useForm();
-  const [fa] = Form.useForm();
   const tab = sp.get('tab') ?? (m5 ? 'groups' : 'numbering');
   const [fy, setFy] = useState<number | null>(Number(sp.get('fy')) || null);
   const year = fy ?? meta?.defaultFy ?? null;
@@ -682,7 +684,6 @@ export function Settings() {
     const d = meta?.today ?? '2026-01-01', be = String(Number(d.slice(0, 4)) + 543);
     return (fmt || '').replace(/\{P\}/g, p || '').replace(/\{YYYY\}/g, be).replace(/\{YY\}/g, be.slice(2)).replace(/\{MM\}/g, d.slice(5, 7)).replace(/\{(#+)\}/, (_, h: string) => String(n || 1).padStart(h.length, '0'));
   };
-  const watchS = Form.useWatch([], fs);
   const years = meta ? [meta.defaultFy + 1, meta.defaultFy, meta.defaultFy - 1] : [];
   return (
     <>
@@ -721,24 +722,22 @@ export function Settings() {
           ) },
         ]} />
       </Card>
-      <Modal open={!!editS} title={`เลขที่${editS?.doc_name ?? ''} · ${editS?.firm_name ?? ''}`} onCancel={() => setEditS(null)} onOk={() => fs.submit()} okText="บันทึก" cancelText="ยกเลิก" destroyOnClose>
-        <Form form={fs} layout="vertical" onFinish={saveS} preserve={false} initialValues={editS ? { prefix: editS.prefix, fmt: editS.fmt, reset: editS.reset, next: editS.next } : undefined}>
-          <Row gutter={12}>
-            <Col span={8}><Form.Item name="prefix" label="อักษรนำหน้า {P}" rules={[{ required: true }]}><Input maxLength={10} /></Form.Item></Col>
-            <Col span={16}><Form.Item name="fmt" label="รูปแบบ" rules={[{ required: true }, { pattern: /\{#+\}/, message: 'ต้องมี {###}' }]}><Input /></Form.Item></Col>
-            <Col span={12}><Form.Item name="reset" label="เริ่มนับใหม่"><Select options={RESETS.map((r) => ({ value: r.id, label: r.name }))} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="next" label="เลขรันถัดไป (รอบนี้)"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item></Col>
-          </Row>
-          <Typography.Text type="secondary">ตัวอย่าง: </Typography.Text><Typography.Text code>{preview(watchS?.prefix, watchS?.fmt, watchS?.next)}</Typography.Text>
-        </Form>
-      </Modal>
-      <Modal open={!!editA} title={editA?.id ? 'แก้ไขผู้สอบบัญชี' : 'เพิ่มผู้สอบบัญชี'} onCancel={() => setEditA(null)} onOk={() => fa.submit()} okText="บันทึก" cancelText="ยกเลิก" destroyOnClose>
-        <Form form={fa} layout="vertical" onFinish={saveA} preserve={false} initialValues={editA?.id ? { ...editA, active: !!editA.active } : { active: true }}>
-          <Form.Item name="name" label="ชื่อ" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input /></Form.Item>
-          <Form.Item name="license_no" label="เลขทะเบียนผู้สอบบัญชี"><Input /></Form.Item>
-          {editA?.id && <Form.Item name="active" label="ใช้งาน" valuePropName="checked"><Switch /></Form.Item>}
-        </Form>
-      </Modal>
+      <FormModal open={!!editS} title={`เลขที่${editS?.doc_name ?? ''} · ${editS?.firm_name ?? ''}`} onCancel={() => setEditS(null)} onFinish={saveS}
+        initialValues={editS ? { prefix: editS.prefix, fmt: editS.fmt, reset: editS.reset, next: editS.next } : undefined}>
+        <Row gutter={12}>
+          <Col span={8}><Form.Item name="prefix" label="อักษรนำหน้า {P}" rules={[{ required: true }]}><Input maxLength={10} /></Form.Item></Col>
+          <Col span={16}><Form.Item name="fmt" label="รูปแบบ" rules={[{ required: true }, { pattern: /\{#+\}/, message: 'ต้องมี {###}' }]}><Input /></Form.Item></Col>
+          <Col span={12}><Form.Item name="reset" label="เริ่มนับใหม่"><Select options={RESETS.map((r) => ({ value: r.id, label: r.name }))} /></Form.Item></Col>
+          <Col span={12}><Form.Item name="next" label="เลขรันถัดไป (รอบนี้)"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item></Col>
+        </Row>
+        <SeriesPreview preview={preview} />
+      </FormModal>
+      <FormModal open={!!editA} title={editA?.id ? 'แก้ไขผู้สอบบัญชี' : 'เพิ่มผู้สอบบัญชี'} onCancel={() => setEditA(null)} onFinish={saveA}
+        initialValues={editA?.id ? { name: editA.name, license_no: editA.license_no, active: !!editA.active } : { active: true }}>
+        <Form.Item name="name" label="ชื่อ" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input /></Form.Item>
+        <Form.Item name="license_no" label="เลขทะเบียนผู้สอบบัญชี"><Input /></Form.Item>
+        {editA?.id && <Form.Item name="active" label="ใช้งาน" valuePropName="checked"><Switch /></Form.Item>}
+      </FormModal>
     </>
   );
 }

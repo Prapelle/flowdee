@@ -10,7 +10,7 @@ import { api } from './api';
 import { useAuth } from './auth';
 import { PageHead, Shell, type NavItem } from './shell';
 import { AuditTable } from './tenant';
-import { errMsg, fbytes, fdate, fdatetime, fmoney, roleLabel, showTempPassword, StatusTag } from './ui';
+import { errMsg, fbytes, fdate, fdatetime, fmoney, roleLabel, showTempPassword, StatusTag, ThDate } from './ui';
 import { MODULES, STATUS_LABEL, type TenantStatus } from '../shared/catalog';
 
 export function AdminApp() {
@@ -148,7 +148,7 @@ function TenantList() {
           <Form.Item noStyle shouldUpdate={(a, b) => a.is_trial !== b.is_trial}>
             {({ getFieldValue }) => (
               <Row gutter={12}>
-                <Col span={12}><Form.Item name="starts_at" label="วันเริ่ม"><DatePicker style={{ width: '100%' }} format="D MMM BBBB" /></Form.Item></Col>
+                <Col span={12}><Form.Item name="starts_at" label="วันเริ่ม"><ThDate style={{ width: "100%" }} /></Form.Item></Col>
                 <Col span={12}>
                   {getFieldValue('is_trial')
                     ? <Form.Item name="trial_days" label="ทดลองใช้ (วัน)"><InputNumber min={1} max={90} style={{ width: '100%' }} /></Form.Item>
@@ -302,8 +302,8 @@ function TenantDetail() {
           { key: 'audit', label: 'บันทึก', children: <Card styles={{ body: { padding: 0 } }}><AuditTable rows={data.audit} /></Card> },
         ]}
       />
-      <ExtendModal open={extendOpen} tenant={t} onClose={() => setExtendOpen(false)} onDone={() => { setExtendOpen(false); reload(); }} />
-      <PaymentModal open={payOpen} tenantId={t.id} onClose={() => setPayOpen(false)} onDone={() => { setPayOpen(false); reload(); }} />
+      {extendOpen && <ExtendModal open={extendOpen} tenant={t} onClose={() => setExtendOpen(false)} onDone={() => { setExtendOpen(false); reload(); }} />}
+      {payOpen && <PaymentModal open={payOpen} tenantId={t.id} onClose={() => setPayOpen(false)} onDone={() => { setPayOpen(false); reload(); }} />}
     </>
   );
 }
@@ -344,8 +344,8 @@ function SettingsCard({ data, plans, onSaved }: { data: any; plans: any[]; onSav
           <Col xs={12} md={4}><Form.Item name="phone" label="โทรศัพท์"><Input /></Form.Item></Col>
           <Col xs={12} md={6}><Form.Item name="plan_id" label="แพ็กเกจ"><Select options={plans.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item></Col>
           <Col xs={24} md={6}><Form.Item name="is_trial" label="ประเภท" valuePropName="checked"><Switch checkedChildren="ทดลองใช้" unCheckedChildren="ชำระแล้ว" /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="starts_at" label="วันเริ่ม"><DatePicker style={{ width: '100%' }} format="D MMM BBBB" allowClear={false} /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="expires_at" label="ใช้ได้ถึง"><DatePicker style={{ width: '100%' }} format="D MMM BBBB" allowClear={false} /></Form.Item></Col>
+          <Col xs={12} md={6}><Form.Item name="starts_at" label="วันเริ่ม"><ThDate style={{ width: "100%" }} allowClear={false} /></Form.Item></Col>
+          <Col xs={12} md={6}><Form.Item name="expires_at" label="ใช้ได้ถึง"><ThDate style={{ width: "100%" }} allowClear={false} /></Form.Item></Col>
           <Col xs={12} md={6}><Form.Item name="grace_days" label="ผ่อนผัน (วัน)"><InputNumber min={0} max={60} style={{ width: '100%' }} /></Form.Item></Col>
           <Col xs={12} md={6}><Form.Item name="retention_days" label="เก็บข้อมูลหลังยกเลิก (วัน)"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item></Col>
         </Row>
@@ -427,7 +427,7 @@ function ExtendModal({ open, tenant, onClose, onDone }: { open: boolean; tenant:
         <Divider plain orientation="left">บันทึกการชำระ (ไม่บังคับ)</Divider>
         <Row gutter={12}>
           <Col span={12}><Form.Item name="amount" label="จำนวนเงิน (บาท)"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item></Col>
-          <Col span={12}><Form.Item name="paid_at" label="วันที่ชำระ"><DatePicker style={{ width: '100%' }} format="D MMM BBBB" /></Form.Item></Col>
+          <Col span={12}><Form.Item name="paid_at" label="วันที่ชำระ"><ThDate style={{ width: "100%" }} /></Form.Item></Col>
           <Col span={12}><Form.Item name="method" label="ช่องทาง"><Select options={['โอนเงิน', 'เงินสด', 'บัตรเครดิต', 'อื่นๆ'].map((x) => ({ value: x, label: x }))} /></Form.Item></Col>
           <Col span={12}><Form.Item name="note" label="หมายเหตุ"><Input /></Form.Item></Col>
         </Row>
@@ -456,7 +456,7 @@ function PaymentModal({ open, tenantId, onClose, onDone }: { open: boolean; tena
     <Modal title="บันทึกการชำระ" open={open} onOk={ok} onCancel={onClose} okText="บันทึก" cancelText="ยกเลิก" destroyOnClose>
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ paid_at: dayjs(), method: 'โอนเงิน' }}>
         <Form.Item name="amount" label="จำนวนเงิน (บาท)" rules={[{ required: true, message: 'กรอกจำนวนเงิน' }]}><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
-        <Form.Item name="paid_at" label="วันที่ชำระ"><DatePicker style={{ width: '100%' }} format="D MMM BBBB" /></Form.Item>
+        <Form.Item name="paid_at" label="วันที่ชำระ"><ThDate style={{ width: "100%" }} /></Form.Item>
         <Form.Item name="period" label="ช่วงที่ครอบคลุม"><DatePicker.RangePicker style={{ width: '100%' }} format="D MMM BBBB" /></Form.Item>
         <Form.Item name="method" label="ช่องทาง"><Select options={['โอนเงิน', 'เงินสด', 'บัตรเครดิต', 'อื่นๆ'].map((x) => ({ value: x, label: x }))} /></Form.Item>
         <Form.Item name="note" label="หมายเหตุ"><Input /></Form.Item>
@@ -502,7 +502,7 @@ function Plans() {
           </Col>
         ))}
       </Row>
-      <Modal title={`แก้ไขแพ็กเกจ ${edit?.name ?? ''}`} open={!!edit} onOk={save} onCancel={() => setEdit(null)} okText="บันทึก" cancelText="ยกเลิก" width={620}>
+      <Modal title={`แก้ไขแพ็กเกจ ${edit?.name ?? ''}`} open={!!edit} onOk={save} onCancel={() => setEdit(null)} okText="บันทึก" cancelText="ยกเลิก" width={620} forceRender>
         <Form form={form} layout="vertical" requiredMark={false}>
           <Row gutter={12}>
             <Col span={8}><Form.Item name="name" label="ชื่อ"><Input /></Form.Item></Col>

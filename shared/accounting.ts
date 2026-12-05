@@ -164,7 +164,7 @@ export function missingMessage(c: { prefix: string; name: string }, items: { ite
 
 /**
  * กำหนดยื่นตามกฎหมาย (นับจากวันสิ้นงวด)
- * ประชุมผู้ถือหุ้น 4 เดือน · บอจ.5 14 วันหลังประชุม · สบช.3 บจก. 1 เดือนหลังประชุม (ไม่เกิน 5 เดือน), หจก. 5 เดือน
+ * ประชุมผู้ถือหุ้น 4 เดือน · บอจ.5 14 วันหลังประชุม · สบช.3 บจก. 30 วันหลังประชุม (ไม่เกิน 5 เดือน), อื่นๆ 5 เดือน
  * ภ.ง.ด.50 150 วัน · ภ.ง.ด.90 31 มี.ค. ปีถัดไป · สบช.5 ยังไม่ตั้งกฎ
  */
 export function formDue(prefix: string, k: FormKey, end: string, meetDate: string | null): string | null {
@@ -172,9 +172,10 @@ export function formDue(prefix: string, k: FormKey, end: string, meetDate: strin
   if (k === 'meet') return meetDue;
   if (k === 'boj5') return addD(meetDate || meetDue, 14);
   if (k === 'sbc3') {
+    // บจก. ที่มีวันประชุม: 30 วันหลังประชุม แต่ไม่เกิน 5 เดือนหลังปิดงวด · อื่นๆ 5 เดือน (ตาม mockup)
     const max = addM(end, 5);
-    if (prefix !== 'บจก.') return max;
-    const byMeet = addM(meetDate || meetDue, 1);
+    if (prefix !== 'บจก.' || !meetDate) return max;
+    const byMeet = addD(meetDate, 30);
     return byMeet < max ? byMeet : max;
   }
   if (k === 'pnd50') return addD(end, 150);

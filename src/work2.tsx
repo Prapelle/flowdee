@@ -9,7 +9,8 @@ import dayjs from 'dayjs';
 import { api } from './api';
 import { PageHead } from './shell';
 import { firmShort, useCanWrite, useFirmPath, useLoad, useManager, useMeta, userName } from './hooks';
-import { copyText, errMsg, fdate } from './ui';
+import { copyText, errMsg, fdate, ThDate } from './ui';
+import { FormModal } from './ui';
 import { MissingTable, TONE_COLOR, type ClientRow } from './work';
 import {
   baht, CHECKLIST, clientName, DELIVERY_METHODS, FORMS, INCENTIVE, M_DOCS, M_DONE, M_OFFICE, M_STATUS, MONTH_SHORT, monthlyCalc, monthlyMessage, mTone, periodLabel, TAX_FIELDS, thDate, Y_GROUPS, Y_STATUS, type FormInfo,
@@ -17,7 +18,7 @@ import {
 
 /* ---------- ชิ้นส่วนแสดงผลร่วม ---------- */
 export const MonthlyStatusTag = ({ s }: { s: string }) => <Tag color={TONE_COLOR[mTone(s)]}>{s}</Tag>;
-const STEP_COLOR: Record<string, string> = { Finish: 'green', 'On process': 'blue', รอตรวจ: 'gold', รอเอกสาร: 'orange', ติดตาม: 'red', x: 'default' };
+const STEP_COLOR: Record<string, string> = { Finish: 'green', 'On process': 'blue', รอตรวจ: 'blue', รอเอกสาร: 'gold', ติดตาม: 'gold', x: 'default' };
 export const StepTag = ({ label, v }: { label: string; v: string }) => (
   <Tag color={STEP_COLOR[v]} style={{ opacity: v === 'x' ? 0.45 : 1, textDecoration: v === 'x' ? 'line-through' : undefined }}>{label}{v && v !== 'x' && v !== 'Finish' ? ` · ${v}` : ''}</Tag>
 );
@@ -88,14 +89,20 @@ export function ReceiptTable({ rows, clients, loading, client }: { rows: any[]; 
 }
 
 interface ItemState { on: boolean; kind: string; qty: number; remark: string }
-export function ReceiptModal({ open, onClose, clients, clientId, onDone }: { open: boolean; onClose: () => void; clients: ClientRow[]; clientId?: string; onDone: (no: string) => void }) {
+export function ReceiptModal(props: { open: boolean; onClose: () => void; clients: ClientRow[]; clientId?: string; onDone: (no: string) => void }) {
+  return (
+    <Modal open={props.open} onCancel={props.onClose} title="บันทึกใบรับ-ส่งเอกสาร" width={900} footer={null} destroyOnClose>
+      {props.open && <ReceiptBody {...props} />}
+    </Modal>
+  );
+}
+function ReceiptBody({ onClose, clients, clientId, onDone }: { open: boolean; onClose: () => void; clients: ClientRow[]; clientId?: string; onDone: (no: string) => void }) {
   const meta = useMeta();
   const [form] = Form.useForm();
   const [items, setItems] = useState<Record<string, ItemState>>({});
   const [extra, setExtra] = useState<{ item: string; kind: string; qty: number; remark: string }[]>([]);
   const [saving, setSaving] = useState(false);
   const { message } = App.useApp();
-  useEffect(() => { if (open) { setItems({}); setExtra([]); } }, [open]);
   const set = (k: string, p: Partial<ItemState>) => setItems((s) => ({ ...s, [k]: { ...{ on: false, kind: 'ต้นฉบับ', qty: 1, remark: '' }, ...s[k], ...p } }));
   const submit = async (v: any) => {
     const list = [
@@ -112,13 +119,13 @@ export function ReceiptModal({ open, onClose, clients, clientId, onDone }: { ope
   const selected = Form.useWatch('client_id', form);
   const cl = clients.find((c) => c.id === selected);
   return (
-    <Modal open={open} onCancel={onClose} title="บันทึกใบรับ-ส่งเอกสาร" width={900} okText="บันทึกและออกเลขที่" cancelText="ยกเลิก" onOk={() => form.submit()} confirmLoading={saving} destroyOnClose>
-      <Form form={form} layout="vertical" onFinish={submit} preserve={false}
+    <>
+      <Form form={form} layout="vertical" onFinish={submit}
         initialValues={{ client_id: clientId, direction: 'in', doc_date: dayjs(meta?.today), period: dayjs((meta?.defaultPeriod ?? dayjs().format('YYYY-MM')) + '-01'), method: 'ลูกค้านำมาส่ง' }}>
         <Row gutter={12}>
           <Col xs={24} md={10}><Form.Item name="client_id" label="บริษัท" rules={[{ required: true, message: 'เลือกบริษัท' }]} extra={cl ? `เลขที่ใบรับจะรันตาม ${firmShort(meta, cl.firm_id)}` : undefined}><Select showSearch optionFilterProp="label" options={clients.filter((c) => c.active).map((c) => ({ value: c.id, label: clientName(c) }))} /></Form.Item></Col>
           <Col xs={12} md={4}><Form.Item name="direction" label="ประเภท"><Radio.Group optionType="button" options={[{ value: 'in', label: 'รับ' }, { value: 'out', label: 'ส่งคืน' }]} /></Form.Item></Col>
-          <Col xs={12} md={5}><Form.Item name="doc_date" label="วันที่" rules={[{ required: true }]}><DatePicker format="D MMM BBBB" style={{ width: '100%' }} allowClear={false} /></Form.Item></Col>
+          <Col xs={12} md={5}><Form.Item name="doc_date" label="วันที่" rules={[{ required: true, message: 'เลือกวันที่' }]}><ThDate style={{ width: '100%' }} allowClear={false} /></Form.Item></Col>
           <Col xs={12} md={5}><Form.Item name="period" label="ประจำเดือน"><DatePicker picker="month" format="MMM BBBB" style={{ width: '100%' }} /></Form.Item></Col>
           <Col xs={12} md={6}><Form.Item name="method" label="วิธีจัดส่ง"><Select options={DELIVERY_METHODS.map((m) => ({ value: m, label: m }))} /></Form.Item></Col>
           <Col xs={12} md={6}><Form.Item name="receiver_id" label="ผู้รับเอกสาร"><Select allowClear placeholder="ตัวเอง" options={meta?.users.map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
@@ -154,7 +161,11 @@ export function ReceiptModal({ open, onClose, clients, clientId, onDone }: { ope
         ))}
         <Button size="small" type="dashed" icon={<PlusOutlined />} onClick={() => setExtra((x) => [...x, { item: '', kind: 'ต้นฉบับ', qty: 1, remark: '' }])} style={{ marginTop: 4 }}>เพิ่มเอกสารอื่น</Button>
       </div>
-    </Modal>
+      <Space style={{ width: '100%', justifyContent: 'flex-end', marginTop: 12 }}>
+        <Button onClick={onClose}>ยกเลิก</Button>
+        <Button type="primary" loading={saving} onClick={() => form.submit()}>บันทึกและออกเลขที่</Button>
+      </Space>
+    </>
   );
 }
 
@@ -319,7 +330,7 @@ export function Monthly() {
       </Space>
       <Card styles={{ body: { padding: 0 } }}>
         <Table
-          rowKey={(r) => r.client.id} loading={loading} dataSource={rows} size="small" scroll={{ x: 1500 }} pagination={false}
+          rowKey={(r) => r.client.id} loading={loading} dataSource={rows} size="small" scroll={{ x: 1580 }} pagination={false}
           footer={() => rows.length ? (
             <Space wrap size={[16, 4]}>
               <Typography.Text strong>รวม {rows.length} ราย</Typography.Text>
@@ -331,7 +342,8 @@ export function Monthly() {
           columns={[
             { title: 'บริษัท', key: 'c', fixed: screens.md ? 'left' : undefined, width: 200, render: (_: unknown, r: any) => <Space direction="vertical" size={0}><Typography.Link onClick={() => nav(`/clients/${r.client.id}`)}>{clientName(r.client)}</Typography.Link><Typography.Text type="secondary" style={{ fontSize: 11 }}>{userName(meta, r.client.owner_id)} · {firmShort(meta, r.client.firm_id)}</Typography.Text></Space> },
             { title: 'เอกสาร', key: 'd', width: 140, render: (_: unknown, r: any) => <Select size="small" value={r.m.docs} disabled={!canWrite} style={{ width: 130 }} onChange={(v) => patch(r, { docs: v })} options={M_DOCS.map((s) => ({ value: s, label: s }))} aria-label="สถานะเอกสาร" /> },
-            { title: <Tooltip title="ภ.ง.ด.1 + 3 + 53 + 54">หัก ณ ที่จ่าย</Tooltip>, key: 'w', align: 'right', width: 100, render: (_: unknown, r: any) => num(r.calc.wht) },
+            { title: <Tooltip title="ภ.ง.ด.1 + 3 + 53 + 54">หัก ณ ที่จ่าย (1/3/53/54)</Tooltip>, key: 'w', align: 'right', width: 100, render: (_: unknown, r: any) => num(r.calc.wht) },
+            { title: 'ภ.ง.ด.54', key: 'p54', align: 'right', width: 80, render: (_: unknown, r: any) => num(r.m.pnd54) },
             { title: 'ภ.พ.30', key: 'v', align: 'right', width: 90, render: (_: unknown, r: any) => num(r.calc.vat) },
             { title: 'ภ.พ.36', key: 'pp36', align: 'right', width: 80, render: (_: unknown, r: any) => num(r.m.pp36) },
             { title: 'ภ.ธ.40', key: 'pt40', align: 'right', width: 80, render: (_: unknown, r: any) => num(r.m.pt40) },
@@ -397,7 +409,7 @@ function groupPill(steps: Record<string, string> | null, gi: number) {
   const v = Y_GROUPS[gi][2].map((_, si) => steps[`${gi}-${si}`] ?? '').filter((s) => s !== 'x');
   const f = v.filter((s) => s === 'Finish').length;
   if (!v.length) return <Tag>ไม่มี</Tag>;
-  const color = f === v.length ? 'green' : v.some((s) => s === 'รอเอกสาร' || s === 'ติดตาม') ? 'orange' : f || v.some((s) => s) ? 'blue' : 'default';
+  const color = f === v.length ? 'green' : v.some((s) => s === 'รอเอกสาร' || s === 'ติดตาม') ? 'gold' : f || v.some((s) => s) ? 'blue' : 'default';
   return <Tag color={color} style={{ marginInlineEnd: 0 }}>{f}/{v.length}</Tag>;
 }
 
@@ -494,7 +506,6 @@ export function GroupsPanel({ fy }: { fy: number }) {
   const meta = useMeta();
   const { data, loading, reload } = useLoad<{ groups: any[]; members: any[] }>(useFirmPath(`/work/groups?fy=${fy}`));
   const [edit, setEdit] = useState<any | null>(null);
-  const [form] = Form.useForm();
   const { message } = App.useApp();
   const keys = FORMS.map((f) => f.key);
   const save = async (v: any) => {
@@ -538,12 +549,11 @@ export function GroupsPanel({ fy }: { fy: number }) {
           ) },
         ]} />
       </div>
-      <Modal open={!!edit} title={edit?.id ? 'แก้ไขรอบปิดงบ' : `เพิ่มรอบปิดงบปี ${fy + 543}`} onCancel={() => setEdit(null)} onOk={() => form.submit()} okText="บันทึก" cancelText="ยกเลิก" destroyOnClose>
-        <Form form={form} layout="vertical" onFinish={save} preserve={false} initialValues={edit?.id ? { name: edit.name, ...Object.fromEntries(keys.map((k) => [k, edit[k] ? dayjs(edit[k]) : null])) } : undefined}>
-          <Form.Item name="name" label="ชื่อรอบ" rules={[{ required: true, message: 'ตั้งชื่อรอบ' }]}><Input placeholder="เช่น รอบ 1 (ประชุม 20 เม.ย.)" /></Form.Item>
-          <Row gutter={12}>{FORMS.map((f) => <Col span={12} key={f.key}><Form.Item name={f.key} label={f.name}><DatePicker format="D MMM BBBB" style={{ width: '100%' }} /></Form.Item></Col>)}</Row>
-        </Form>
-      </Modal>
+      <FormModal open={!!edit} title={edit?.id ? 'แก้ไขรอบปิดงบ' : `เพิ่มรอบปิดงบปี ${fy + 543}`} onCancel={() => setEdit(null)} onFinish={save}
+        initialValues={edit?.id ? { name: edit.name, ...Object.fromEntries(keys.map((k) => [k, edit[k] ? dayjs(edit[k]) : null])) } : undefined}>
+        <Form.Item name="name" label="ชื่อรอบ" rules={[{ required: true, message: 'ตั้งชื่อรอบ' }]}><Input placeholder="เช่น รอบ 1 (ประชุม 20 เม.ย.)" /></Form.Item>
+        <Row gutter={12}>{FORMS.map((f) => <Col span={12} key={f.key}><Form.Item name={f.key} label={f.name}><ThDate style={{ width: '100%' }} /></Form.Item></Col>)}</Row>
+      </FormModal>
     </Space>
   );
 }

@@ -1,4 +1,6 @@
-import { Tag, Typography, Modal, Input, Space, Button, message } from 'antd';
+import { Tag, Typography, Modal, Input, Space, Button, message, DatePicker, Form, type DatePickerProps, type FormInstance } from 'antd';
+import { useState, type ReactNode } from 'react';
+import customParseFormat from 'dayjs/plugin/customParseFormat';
 import { CopyOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import 'dayjs/locale/th';
@@ -6,6 +8,7 @@ import buddhistEra from 'dayjs/plugin/buddhistEra';
 import { STATUS_LABEL, ROLES, type TenantStatus } from '../shared/catalog';
 
 dayjs.extend(buddhistEra);
+dayjs.extend(customParseFormat);
 dayjs.locale('th');
 
 export const STATUS_COLOR: Record<TenantStatus, string> = {
@@ -67,4 +70,41 @@ export function showTempPassword(email: string, password: string, title = 'ส�
 
 export function errMsg(e: unknown) {
   return e instanceof Error ? e.message : 'ระบบขัดข้อง';
+}
+
+/* ---------- ช่องวันที่แบบไทย: แสดง พ.ศ. และพิมพ์ได้ทั้ง "20 เม.ย. 2570", "20/4/2570", "2027-04-20" ---------- */
+export function ThDate(props: DatePickerProps) {
+  const { onChange, ...rest } = props;
+  return (
+    <DatePicker
+      placeholder="เลือกวันที่"
+      {...rest}
+      format={['D MMM BBBB', 'D MMM YYYY', 'D/M/YYYY', 'D-M-YYYY', 'YYYY-MM-DD']}
+      onChange={(d, s) => (onChange as ((d: unknown, s: unknown) => void) | undefined)?.(d && d.year() > 2400 ? d.subtract(543, 'year') : d, s)}
+    />
+  );
+}
+
+/** หน้าต่างฟอร์ม: สร้างฟอร์มใหม่ทุกครั้งที่เปิด (ค่าเริ่มต้นถูกต้องเสมอ ไม่ค้างจากครั้งก่อน) */
+export function FormModal<T = any>({ open, title, onCancel, onFinish, initialValues, okText = 'บันทึก', width, children }: {
+  open: boolean; title: ReactNode; onCancel: () => void; onFinish: (v: T) => Promise<unknown> | unknown; initialValues?: Partial<T> | Record<string, unknown>; okText?: string; width?: number; children: ReactNode | ((f: FormInstance) => ReactNode);
+}) {
+  return (
+    <Modal open={open} title={title} onCancel={onCancel} footer={null} width={width} destroyOnClose>
+      {open && <FormBody onFinish={onFinish} initialValues={initialValues} okText={okText} onCancel={onCancel}>{children}</FormBody>}
+    </Modal>
+  );
+}
+function FormBody({ onFinish, initialValues, okText, onCancel, children }: { onFinish: (v: any) => unknown; initialValues?: object; okText: string; onCancel: () => void; children: ReactNode | ((f: FormInstance) => ReactNode) }) {
+  const [form] = Form.useForm();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Form form={form} layout="vertical" initialValues={initialValues} onFinish={async (v) => { setBusy(true); try { await onFinish(v); } finally { setBusy(false); } }}>
+      {typeof children === 'function' ? children(form) : children}
+      <Space style={{ width: '100%', justifyContent: 'flex-end', marginTop: 8 }}>
+        <Button onClick={onCancel}>ยกเลิก</Button>
+        <Button type="primary" htmlType="submit" loading={busy}>{okText}</Button>
+      </Space>
+    </Form>
+  );
 }

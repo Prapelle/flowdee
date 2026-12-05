@@ -355,7 +355,7 @@ function Firms() {
           ]}
         />
       </Card>
-      <Modal title={edit === 'new' ? 'เพิ่ม บ.บัญชี' : 'แก้ไข บ.บัญชี'} open={!!edit} onOk={save} onCancel={() => setEdit(null)} okText="บันทึก" cancelText="ยกเลิก">
+      <Modal title={edit === 'new' ? 'เพิ่ม บ.บัญชี' : 'แก้ไข บ.บัญชี'} open={!!edit} onOk={save} onCancel={() => setEdit(null)} okText="บันทึก" cancelText="ยกเลิก" forceRender>
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item name="name" label="ชื่อบริษัท" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input placeholder="บริษัท ... จำกัด" /></Form.Item>
           <Form.Item name="short_name" label="ชื่อย่อ (แสดงในเมนูและตาราง)"><Input /></Form.Item>
