@@ -157,7 +157,7 @@ export function OwnerDashboard() {
   const years = meta ? [0, 1, 2].map((i) => Number(meta.today.slice(0, 4)) - i) : [];
   return (
     <>
-      <PageHead title="Dashboard เจ้าของ" sub={`รายได้ค่าบริการ การเก็บเงิน และภาระงานของทีม · ปี ${(y ?? 0) + 543} ถึงงวด${data ? periodLabel(data.cur) : ''}`}
+      <PageHead title="Dashboard" sub={`รายได้ค่าบริการ การเก็บเงิน และภาระงานของทีม · ปี ${(y ?? 0) + 543} ถึงงวด${data ? periodLabel(data.cur) : ''}`}
         extra={<Select value={y} onChange={setYear} style={{ width: 120 }} options={years.map((x) => ({ value: x, label: `ปี ${x + 543}` }))} aria-label="ปี" />} />
       <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
         <Col xs={12} md={6}><Card size="small" loading={loading && !data}><Statistic title="ค่าบริการต่อเดือน (สุทธิ)" value={t ? baht(t.monthlyFee) : '–'} suffix="บาท" /><Typography.Text type="secondary">ลูกค้า {t?.clients ?? 0} ราย</Typography.Text></Card></Col>
@@ -255,7 +255,7 @@ export function Manual() {
       'กดวันที่เพื่อดูรายการของวันนั้น เลือก "งานของฉัน" เพื่อดูเฉพาะลูกค้าที่รับผิดชอบ',
       'ตัวเลขสีแดงใต้วันที่ = มีงานที่เลยกำหนดแล้วยังไม่เสร็จ',
     ] },
-    { key: 'owner', title: 'Dashboard เจ้าของ', who: 'เจ้าของ / ผู้ดูแล', show: manager, steps: [
+    { key: 'owner', title: 'Dashboard', who: 'เจ้าของ / ผู้ดูแล', show: manager, steps: [
       'ดูค่าบริการที่ต้องเก็บ เก็บแล้ว และค้างเก็บรายเดือน',
       'รายชื่อลูกค้าค้างชำระ พร้อมปุ่มคัดลอกข้อความทวงถาม',
       'ภาระงานของแต่ละคน: ลูกค้าที่ดูแล ภาษีค้าง งานรอตรวจ งบค้าง และงานเลยกำหนด',
@@ -274,7 +274,7 @@ export function Manual() {
       'ทุกเช้า 8 โมงจะได้สรุปงานค้าง และได้แจ้งเตือนทันทีเมื่อมีประกาศใหม่ งานส่งตรวจ หรืองานถูกตีกลับ',
     ] },
     { key: 'roles', title: 'สิทธิ์ผู้ใช้', steps: [
-      'เจ้าของ / ผู้ดูแล: ตั้งค่าทุกอย่าง เพิ่มผู้ใช้ ดูบันทึกการแก้ไข ตรวจงานทุกลูกค้า และเห็น Dashboard เจ้าของ',
+      'เจ้าของ / ผู้ดูแล: ตั้งค่าทุกอย่าง เพิ่มผู้ใช้ ดูบันทึกการแก้ไข ตรวจงานทุกลูกค้า และเห็น Dashboard',
       'พนักงาน: ทำงานลูกค้า ส่งตรวจ ตรวจงานเฉพาะลูกค้าที่ได้รับมอบหมายเป็นผู้ตรวจ',
       'เมื่อ Subscription หมดอายุเกินระยะผ่อนผัน ระบบจะเป็นโหมดอ่านอย่างเดียว ยังส่งออกข้อมูลได้',
     ] },

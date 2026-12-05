@@ -60,12 +60,12 @@ export function TenantApp() {
   }, [loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   const items: NavItem[] = [
     { key: '/', label: 'ภาพรวม', short: 'ภาพรวม', icon: <AppstoreOutlined /> },
+    { key: '/owner', label: 'Dashboard', icon: <FundOutlined />, hidden: !manager || !mod('M4') },
+    { key: '/calendar', label: 'ปฏิทินกำหนดยื่น', short: 'ปฏิทิน', icon: <CarryOutOutlined />, hidden: !mod('M4') && !mod('M5'), group: 'งานลูกค้า' },
     { key: '/clients', label: 'บริษัทลูกค้า', short: 'ลูกค้า', icon: <ShopOutlined />, hidden: !mod('M2'), group: 'งานลูกค้า' },
     { key: '/intake', label: 'รับ-ส่งเอกสาร', icon: <ContainerOutlined />, hidden: !mod('M3'), group: 'งานลูกค้า' },
     { key: '/monthly', label: 'งานประจำเดือน', short: 'งานเดือน', icon: <CalendarOutlined />, hidden: !mod('M4'), group: 'งานลูกค้า' },
     { key: '/yearly', label: 'ปิดงบประจำปี', icon: <FileDoneOutlined />, hidden: !mod('M5'), group: 'งานลูกค้า' },
-    { key: '/calendar', label: 'ปฏิทินกำหนดยื่น', short: 'ปฏิทิน', icon: <CarryOutOutlined />, hidden: !mod('M4') && !mod('M5'), group: 'งานลูกค้า' },
-    { key: '/owner', label: 'Dashboard เจ้าของ', icon: <FundOutlined />, hidden: !manager || !mod('M4'), group: 'งานลูกค้า' },
     { key: '/km/news', label: 'ประกาศ', icon: <NotificationOutlined />, hidden: !mod('M9'), badge: unreadNews || undefined, group: 'ทีมและความรู้' },
     { key: '/km/meet', label: 'รายงานการประชุม', icon: <TeamOutlined />, hidden: !mod('M9'), group: 'ทีมและความรู้' },
     { key: 'km', label: 'คลังความรู้', icon: <ReadOutlined />, hidden: !mod('M9'), group: 'ทีมและความรู้', children: [

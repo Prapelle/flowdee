@@ -197,7 +197,7 @@ export function Dashboard() {
             </Space>
           </Card>
           {data.people.length > 0 && (
-            <Card title="งานค้างของทีม" size={screens.md ? undefined : 'small'} styles={{ body: { padding: 0 } }} extra={manager && <Button type="link" size="small" onClick={() => nav('/owner')}>Dashboard เจ้าของ</Button>}>
+            <Card title="งานค้างของทีม" size={screens.md ? undefined : 'small'} styles={{ body: { padding: 0 } }} extra={manager && <Button type="link" size="small" onClick={() => nav('/owner')}>ดู Dashboard</Button>}>
               <Table size="small" rowKey="id" pagination={false} dataSource={data.people} columns={[
                 { title: 'ชื่อ', dataIndex: 'name', render: (v: string, p: any) => <span>{v}{p.id === me?.user.id && <Typography.Text type="secondary"> (คุณ)</Typography.Text>}</span> },
                 { title: 'ลูกค้า', dataIndex: 'clients', align: 'right', width: 60 },

@@ -112,7 +112,7 @@ await o.getByRole('menuitem', { name: 'คู่มือการใช้ง�
 await o.getByText('เริ่มต้นใช้งาน (ตั้งค่าครั้งแรก)').waitFor();
 ok(true, 'คู่มือการใช้งานอยู่ในเมนู');
 await o.screenshot({ path: `${OUT}/p4-manual.png` });
-ok(await a.getByRole('menuitem', { name: 'Dashboard เจ้าของ' }).count() === 0, 'พนักงานไม่เห็นเมนู Dashboard เจ้าของ');
+ok(await a.getByRole('menuitem', { name: 'Dashboard', exact: true }).count() === 0, 'พนักงานไม่เห็นเมนู Dashboard เจ้าของ');
 
 const mob = await page(aEmail, 'Staff12345', { width: 390, height: 844 });
 await mob.getByRole('navigation', { name: 'เมนูหลัก' }).getByRole('button', { name: /งานเดือน/ }).click();
