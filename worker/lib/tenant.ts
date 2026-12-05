@@ -2,7 +2,7 @@ import type { MiddlewareHandler } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import type { AppEnv, PlanRow, TenantRow } from '../env';
 import { computeStatus, todayTH, type ModuleId, type StatusResult, type TenantRole } from '../../shared/catalog';
-import { effectiveLimits, plans, tenants, type Limits } from './repo';
+import { effectiveLimits, type Limits } from './repo';
 import { fail } from './util';
 
 export interface TenantCtx {
@@ -15,15 +15,25 @@ export interface TenantCtx {
 }
 
 export async function loadTenantCtx(db: D1Database, tenantId: string, role: TenantRole): Promise<TenantCtx | null> {
-  const tenant = await tenants.get(db, tenantId);
-  if (!tenant) return null;
-  const plan = (await plans.get(db, tenant.plan_id))!;
+  // สำนักงาน + แพ็กเกจ + โมดูลที่เปิด/ปิด ในรอบเดียว
+  const [rt, rp, rm] = await db.batch([
+    db.prepare('SELECT * FROM tenants WHERE id = ?').bind(tenantId),
+    db.prepare('SELECT * FROM plans WHERE id = (SELECT plan_id FROM tenants WHERE id = ?)').bind(tenantId),
+    db.prepare('SELECT module, enabled FROM tenant_modules WHERE tenant_id = ?').bind(tenantId),
+  ]);
+  const tenant = (rt.results[0] ?? null) as TenantRow | null;
+  const plan = (rp.results[0] ?? null) as PlanRow | null;
+  if (!tenant || !plan) return null;
+  const base = new Set<string>(JSON.parse(plan.modules));
+  const modules: Record<string, boolean> = {};
+  for (const m of ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11']) modules[m] = base.has(m);
+  for (const o of rm.results as { module: string; enabled: number }[]) modules[o.module] = !!o.enabled;
   return {
     tenant,
     plan,
     status: computeStatus(tenant, todayTH()),
     limits: effectiveLimits(tenant, plan),
-    modules: await tenants.modules(db, tenant, plan),
+    modules: modules as Record<ModuleId, boolean>,
     role,
   };
 }

@@ -17,7 +17,14 @@ export function GlobalSearch({ pages, clientsOn }: { pages: NavItem[]; clientsOn
   const [list, setList] = useState<C[] | null>(null);
   const [modal, setModal] = useState(false);
   const ref = useRef<InputRef>(null);
-  const load = () => { if (clientsOn && list === null) { setList([]); api.get<{ clients: C[] }>('/work/clients?all=1').then((r) => setList(r.clients)).catch(() => setList(null)); } };
+  const loadedAt = useRef(0);
+  /** โหลดรายชื่อลูกค้าเมื่อเริ่มค้นหา และโหลดใหม่ถ้าเก่ากว่า 1 นาที (เพิ่งเพิ่มลูกค้า) */
+  const load = () => {
+    if (!clientsOn || Date.now() - loadedAt.current < 60_000) return;
+    loadedAt.current = Date.now();
+    if (list === null) setList([]);
+    api.get<{ clients: C[] }>('/work/clients?all=1').then((r) => setList(r.clients)).catch(() => { loadedAt.current = 0; });
+  };
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (screens.md) ref.current?.focus(); else setModal(true); load(); }

@@ -1,6 +1,6 @@
 // เฟส 4: ปฏิทินกำหนดยื่น, Dashboard เจ้าของ, คู่มือการใช้งาน
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Badge, Button, Calendar, Card, Col, Collapse, Empty, Grid, List, Progress, Row, Segmented, Select, Space, Statistic, Steps, Table, Tag, Tooltip, Typography } from 'antd';
 import { CheckCircleOutlined, CopyOutlined, LeftOutlined, RightOutlined, WarningOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -8,7 +8,7 @@ import { useAuth } from './auth';
 import { PageHead } from './shell';
 import { useFirmPath, useLoad, useManager, useMeta, userName } from './hooks';
 import { copyText } from './ui';
-import { baht, periodLabel, thDate } from '../shared/accounting';
+import { baht, clientName, periodLabel, thDate } from '../shared/accounting';
 import { monLabel } from '../shared/km';
 
 /* ====================== ปฏิทินกำหนดยื่น ====================== */
@@ -41,10 +41,13 @@ export function CalendarPage() {
   const [day, setDay] = useState<string | null>(null);
   const [who, setWho] = useState<'all' | 'mine'>('all');
   const [kinds, setKinds] = useState<CalEvent['kind'][]>([]);
+  const [sp, setSp] = useSearchParams();
+  const client = sp.get('client') || undefined;
+  const clients = useLoad<{ clients: { id: string; prefix: string; name: string }[] }>('/work/clients');
   const m = month ?? meta?.today.slice(0, 7) ?? null;
   const { data, loading } = useLoad<{ month: string; today: string; events: CalEvent[] }>(useFirmPath(m ? `/work/calendar?month=${m}` : null));
   const uid = me?.user.id;
-  const evs = (data?.events ?? []).filter((e) => (who === 'all' || e.owner_id === uid) && (!kinds.length || kinds.includes(e.kind)));
+  const evs = (data?.events ?? []).filter((e) => (who === 'all' || e.owner_id === uid) && (!kinds.length || kinds.includes(e.kind)) && (!client || e.client_id === client));
   const byDate = useMemo(() => { const x = new Map<string, CalEvent[]>(); evs.forEach((e) => x.set(e.date, [...(x.get(e.date) ?? []), e])); return x; }, [evs]);
   const today = data?.today ?? meta?.today ?? '';
   const sel = day && day.startsWith(m ?? '') ? day : null;
@@ -64,6 +67,8 @@ export function CalendarPage() {
           <Button onClick={() => { setMonth(today.slice(0, 7)); setDay(today); }}>วันนี้</Button>
           <Select mode="multiple" allowClear placeholder="ทุกประเภท" value={kinds} onChange={setKinds} style={{ minWidth: 220 }} aria-label="ประเภท"
             options={(Object.keys(KIND) as CalEvent['kind'][]).map((k) => ({ value: k, label: <Space size={4}><Badge color={KIND[k].color} />{KIND[k].label}</Space> }))} />
+          <Select showSearch allowClear placeholder="ทุกลูกค้า" value={client} onChange={(v) => setSp(v ? { client: v } : {})} style={{ minWidth: 220 }} optionFilterProp="label" aria-label="ลูกค้า"
+            options={(clients.data?.clients ?? []).map((c) => ({ value: c.id, label: clientName(c) }))} />
           {late > 0 && <Tag icon={<WarningOutlined />} color="error">เลยกำหนด {late} รายการ</Tag>}
         </Space>
       </Card>
@@ -253,6 +258,7 @@ export function Manual() {
     { key: 'calendar', title: 'ปฏิทินกำหนดยื่น', show: mods.M4 || mods.M5, steps: [
       'รวมกำหนดยื่นภาษีรายเดือน งบและแบบประจำปี วันนัดยื่น การติดตามลูกค้า และเอกสารที่ต้องตาม ไว้ในปฏิทินเดียว',
       'กดวันที่เพื่อดูรายการของวันนั้น เลือก "งานของฉัน" เพื่อดูเฉพาะลูกค้าที่รับผิดชอบ',
+      'เลือกลูกค้าในช่องด้านบนเพื่อดูกำหนดยื่นของรายนั้น หรือกดปุ่ม "กำหนดยื่น" ในหน้า Profile ลูกค้า',
       'ตัวเลขสีแดงใต้วันที่ = มีงานที่เลยกำหนดแล้วยังไม่เสร็จ',
     ] },
     { key: 'owner', title: 'Dashboard', who: 'เจ้าของ / ผู้ดูแล', show: manager, steps: [
@@ -264,6 +270,7 @@ export function Manual() {
       'ประกาศ: ผู้ดูแลออกประกาศ (เลขที่ AN อัตโนมัติ) ทุกคนได้รับแจ้งเตือน ตัวเลขสีแดงที่เมนู = ประกาศที่ยังไม่อ่าน',
       'รายงานการประชุม: ทุกคนบันทึกได้ (เลขที่ MT) แนบไฟล์และรายชื่อผู้เข้าประชุม',
       'คลังความรู้ภาษาอังกฤษ และสำนักงานบัญชีคุณภาพ: เก็บคำศัพท์และลิงก์เอกสารมาตรฐานของสำนักงาน',
+      'เอกสารคุณภาพที่เลือก "ใช้ในระบบที่หน้า" ไว้ จะขึ้นปุ่ม SOP บนหน้านั้น ให้ทีมเปิดคู่มือ/แบบฟอร์มระหว่างทำงานได้ทันที',
       'แผนพัฒนาบุคลากร: ผู้ดูแลวางแผนอบรมรายคน พนักงานดูบันทึกการอบรมของตัวเองได้ ส่งออก PDF FM-HR-01 / FM-HR-05',
       'บันทึกเหตุการณ์ (Logbook): บันทึกงานประจำวัน ส่งออก PDF รายเดือน',
     ] },

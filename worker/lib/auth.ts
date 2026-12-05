@@ -95,18 +95,25 @@ export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
   const token = getCookie(c, COOKIE);
   if (!token) fail(401, 'กรุณาเข้าสู่ระบบ', 'no_session');
   const id = await sha256(token);
-  const s = await sessions.get(c.env.DB, id);
+  // อ่าน session + ผู้ใช้ + ผู้เข้าดูแทน ในรอบเดียว (ลดการรอฐานข้อมูล)
+  const db = c.env.DB;
+  const [rs, ru, ri] = await db.batch([
+    db.prepare('SELECT id, user_id, tenant_id, impersonator_id, expires_at FROM sessions WHERE id = ?').bind(id),
+    db.prepare('SELECT * FROM users WHERE id = (SELECT user_id FROM sessions WHERE id = ?)').bind(id),
+    db.prepare('SELECT * FROM users WHERE id = (SELECT impersonator_id FROM sessions WHERE id = ?)').bind(id),
+  ]);
+  const s = (rs.results[0] ?? null) as { id: string; user_id: string; tenant_id: string | null; impersonator_id: string | null; expires_at: string } | null;
   if (!s || s.expires_at < new Date().toISOString()) {
     if (s) await sessions.remove(c.env.DB, id);
     deleteCookie(c, COOKIE, { path: '/' });
     fail(401, 'หมดเวลาการใช้งาน กรุณาเข้าสู่ระบบใหม่', 'no_session');
   }
-  const user = await users.byId(c.env.DB, s.user_id);
+  const user = (ru.results[0] ?? null) as UserRow | null;
   if (!user || !user.active) {
     await sessions.remove(c.env.DB, id);
     fail(401, 'บัญชีนี้ถูกปิดใช้งาน', 'no_session');
   }
-  const impersonator = s.impersonator_id ? await users.byId(c.env.DB, s.impersonator_id) : null;
+  const impersonator = s.impersonator_id ? ((ri.results[0] ?? null) as UserRow | null) : null;
   // ต่ออายุ session ปกติเมื่อเหลือน้อยกว่าครึ่ง
   if (!impersonator) {
     const left = Date.parse(s.expires_at) - Date.now();

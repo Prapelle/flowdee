@@ -1,12 +1,12 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { App as AntApp, ConfigProvider, Spin } from 'antd';
 import thTH from 'antd/locale/th_TH';
 import { AuthProvider, useAuth } from './auth';
 import { ChangePasswordPage, LoginPage, SetupPage } from './pages/public';
-import { TenantApp } from './tenant';
-import { AdminApp } from './admin';
+const TenantApp = lazy(() => import('./tenant').then((m) => ({ default: m.TenantApp })));
+const AdminApp = lazy(() => import('./admin').then((m) => ({ default: m.AdminApp })));
 import { registerServiceWorker } from './push';
 
 registerServiceWorker();
@@ -50,6 +50,7 @@ function Root() {
   const { me, loading } = useAuth();
   if (loading) return <Spin fullscreen tip="กำลังโหลด" />;
   return (
+    <Suspense fallback={<Spin fullscreen tip="กำลังโหลด" />}>
     <Routes>
       <Route path="/setup" element={<SetupPage />} />
       <Route path="/login" element={me ? <Navigate to="/" replace /> : <LoginPage />} />
@@ -63,6 +64,7 @@ function Root() {
         }
       />
     </Routes>
+    </Suspense>
   );
 }
 

@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Alert, Avatar, Badge, Button, Drawer, Dropdown, Grid, Layout, Menu, Space, Typography, type MenuProps } from 'antd';
-import { AppstoreOutlined, LogoutOutlined, MenuFoldOutlined, MenuOutlined, MenuUnfoldOutlined } from '@ant-design/icons';
+import { Alert, Avatar, Badge, Button, Drawer, Dropdown, Grid, Layout, Menu, Popover, Space, Typography, type MenuProps } from 'antd';
+import { AppstoreOutlined, FileProtectOutlined, LogoutOutlined, MenuFoldOutlined, MenuOutlined, MenuUnfoldOutlined } from '@ant-design/icons';
 import { useAuth } from './auth';
 import { api } from './api';
 import { roleLabel } from './ui';
@@ -42,6 +42,8 @@ export function Shell({ items, title, banner, headerExtra, search, tabs, footer,
   const flat = [...visible, ...foot].flatMap((i) => (i.children ? i.children.filter((c) => !c.hidden) : [i]));
   const selected = flat.filter((i) => (i.key === '/' ? loc.pathname === '/' : loc.pathname.startsWith(i.key))).sort((a, b) => b.key.length - a.key.length).slice(0, 1).map((i) => i.key);
   const groupOpen = visible.filter((i) => i.children?.some((c) => selected.includes(c.key))).map((i) => i.key);
+  const [openKeys, setOpenKeys] = useState<string[]>(groupOpen);
+  useEffect(() => { if (groupOpen.length) setOpenKeys((k) => [...new Set([...k, ...groupOpen])]); }, [groupOpen.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const label = (i: NavItem) => (i.badge ? <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>{i.label}<Badge count={i.badge} size="small" /></span> : i.label);
   const toItem = (i: NavItem): NonNullable<MenuProps['items']>[number] => (i.children
     ? { key: i.key, icon: mini && i.badge ? <Badge dot>{i.icon}</Badge> : i.icon, label: label(i), children: i.children.filter((c) => !c.hidden).map(toItem) }
@@ -61,7 +63,7 @@ export function Shell({ items, title, banner, headerExtra, search, tabs, footer,
     return () => clearTimeout(t);
   }, [loc.pathname, open]);
   const menu = (list: MenuProps['items'], k: string) => (
-    <Menu key={k} mode="inline" inlineCollapsed={mini} selectedKeys={selected} defaultOpenKeys={groupOpen} items={list}
+    <Menu key={k} mode="inline" inlineCollapsed={mini} selectedKeys={selected} {...(mini ? {} : { openKeys, onOpenChange: setOpenKeys })} items={list}
       onClick={(e) => go(e.key)} style={{ borderInlineEnd: 0, background: 'transparent' }} />
   );
   const brand = (
@@ -168,6 +170,34 @@ export function Shell({ items, title, banner, headerExtra, search, tabs, footer,
   );
 }
 
+/** เอกสารคุณภาพ/SOP ที่ผูกกับแต่ละหน้า (สำนักงานบัญชีคุณภาพ → "ใช้ในระบบที่หน้า") */
+export interface SopDoc { id: string; code: string; name: string; rev: string | null; url: string | null; page: string | null }
+export const SopContext = createContext<SopDoc[]>([]);
+
+function SopButton() {
+  const docs = useContext(SopContext);
+  const loc = useLocation();
+  const nav = useNavigate();
+  const mine = docs.filter((d) => d.page && (loc.pathname === d.page || loc.pathname.startsWith(d.page + '/')));
+  if (!mine.length) return null;
+  const content = (
+    <div style={{ width: 300, maxWidth: '80vw' }}>
+      {mine.map((d) => (
+        <div key={d.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '6px 0', borderBottom: '1px solid #F0F3F1' }}>
+          <span style={{ minWidth: 0 }}><Typography.Text strong>{d.code}</Typography.Text> <Typography.Text>{d.name}</Typography.Text>{d.rev && <Typography.Text type="secondary"> rev {d.rev}</Typography.Text>}</span>
+          {d.url ? <Typography.Link href={d.url} target="_blank" rel="noreferrer" style={{ flex: 'none' }}>เปิด</Typography.Link> : <Typography.Text type="secondary" style={{ flex: 'none', fontSize: 12 }}>ยังไม่มีลิงก์</Typography.Text>}
+        </div>
+      ))}
+      <Button type="link" size="small" style={{ paddingInline: 0, marginTop: 4 }} onClick={() => nav('/km/quality')}>จัดการเอกสารคุณภาพ</Button>
+    </div>
+  );
+  return (
+    <Popover content={content} title="คู่มือและแบบฟอร์มของงานนี้" trigger="click" placement="bottomRight">
+      <Button icon={<FileProtectOutlined />}>SOP {mine.length}</Button>
+    </Popover>
+  );
+}
+
 export function PageHead({ title, sub, extra }: { title: ReactNode; sub?: ReactNode; extra?: ReactNode }) {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 20 }}>
@@ -175,7 +205,7 @@ export function PageHead({ title, sub, extra }: { title: ReactNode; sub?: ReactN
         <Typography.Title level={3} style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: '-0.01em', lineHeight: 1.3 }}>{title}</Typography.Title>
         {sub && <Typography.Paragraph type="secondary" style={{ margin: '4px 0 0', maxWidth: 760 }}>{sub}</Typography.Paragraph>}
       </div>
-      {extra && <Space wrap>{extra}</Space>}
+      <Space wrap>{extra}<SopButton /></Space>
     </div>
   );
 }

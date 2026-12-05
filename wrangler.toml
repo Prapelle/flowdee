@@ -6,6 +6,10 @@ compatibility_date = "2025-10-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true  # เปิดที่อยู่ <name>.<subdomain>.workers.dev
 
+# ให้ Cloudflare ย้ายตัว Worker ไปรันใกล้ฐานข้อมูล D1 อัตโนมัติ (คำขอที่ query หลายครั้งเร็วขึ้น)
+[placement]
+mode = "smart"
+
 [assets]
 directory = "./dist"
 binding = "ASSETS"

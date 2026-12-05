@@ -1,0 +1,84 @@
+// ทดสอบรอบ 5: เมนู/ค้นหา/SOP/ปฏิทินรายลูกค้า/มือถือจอเล็ก/หลาย บ.บัญชี: node scripts/ui-round5.mjs [baseUrl]
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright');
+const BASE = process.argv[2] || 'http://127.0.0.1:8787';
+const OUT = '.ui-shots'; fs.mkdirSync(OUT, { recursive: true });
+let pass = 0; const fails = [];
+const ok = (c, m, x) => { if (c) { pass++; console.log('  ✓', m); } else { fails.push(m); console.log('  ✗', m, x !== undefined ? JSON.stringify(x).slice(0, 300) : ''); } };
+function client() { let cookie = ''; return async (method, path, body) => { const headers = { 'x-flowdee': '1', ...(cookie ? { cookie } : {}) }; if (body !== undefined) headers['content-type'] = 'application/json'; const r = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }); const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0]; return (r.headers.get('content-type') || '').includes('json') ? r.json() : null; }; }
+const su = client();
+await su('POST', '/api/auth/login', { email: 'admin@flowdee.test', password: 'Admin12345' });
+const st = Date.now(), email = `r5${st}@t.co`;
+const t = await su('POST', '/api/admin/tenants', { name: 'สำนักงานบัญชีทดสอบรอบห้าที่มีชื่อยาวมาก', owner_email: email, owner_name: 'คุณแม็กซ์', plan_id: 'pro', is_trial: true, trial_days: 30 });
+const ow = client();
+await ow('POST', '/api/auth/login', { email, password: t.tempPassword });
+await ow('POST', '/api/auth/change-password', { current: t.tempPassword, password: 'Owner12345' });
+await ow('POST', '/api/app/firms', { name: 'บริษัท แม็กซ์ ออดิท จำกัด', short_name: 'MAX-AUDIT', tax_id: '0105560099999' });
+const meta = await ow('GET', '/api/work/meta');
+ok(meta.firms.length === 2, 'มี 2 บ.บัญชี');
+const c1 = (await ow('POST', '/api/work/clients', { prefix: 'บจก.', name: 'ลูกค้าปฏิทิน', firm_id: meta.firms[0].id, fee: 300000 })).id;
+const c2 = (await ow('POST', '/api/work/clients', { prefix: 'บจก.', name: 'ลูกค้าอีกราย', firm_id: meta.firms[1].id, fee: 300000 })).id;
+await ow('POST', `/api/work/clients/${c1}/comments`, { body: 'ตามเอกสาร', follow_date: meta.today });
+await ow('POST', `/api/work/clients/${c2}/comments`, { body: 'ตามเอกสารอีกราย', follow_date: meta.today });
+const errors = [];
+const b = await chromium.launch();
+async function page(who, pw, viewport = { width: 1360, height: 860 }) {
+  const p = await b.newPage({ viewport });
+  p.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  p.on('console', (m) => { if (m.type() === 'error' && !/40[13]/.test(m.text())) errors.push(`console: ${m.text()}`); });
+  await p.goto(BASE + '/login');
+  await p.getByLabel('อีเมล').fill(who); await p.getByLabel('รหัสผ่าน').fill(pw);
+  await p.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
+  await p.getByText(/^สวัสดี/).waitFor();
+  return p;
+}
+const p = await page(email, 'Owner12345');
+console.log('เมนูและค้นหา');
+await p.getByLabel('ค้นหา').fill('ผู้ใช้');
+await p.locator('.ant-select-item-option').filter({ hasText: 'ผู้ใช้' }).first().click();
+await p.waitForURL(/\/users/);
+await p.waitForTimeout(500);
+ok(await p.locator('.fd-side .ant-menu-item-selected').filter({ hasText: 'ผู้ใช้' }).isVisible(), 'ไปหน้าในเมนูย่อยจากการค้นหา → เมนูย่อยเปิดและเห็นรายการที่เลือก');
+console.log('SOP');
+await p.goto(BASE + '/monthly');
+await p.getByRole('button', { name: /SOP \d/ }).click();
+await p.getByText('งานประจำเดือนภาษี').last().waitFor();
+ok(await p.getByText('FM-03-01').count() > 0, 'ปุ่ม SOP ที่หน้างานประจำเดือนแสดง FM-03-01');
+await p.keyboard.press('Escape');
+await p.goto(BASE + '/clients');
+ok(await p.getByRole('button', { name: /SOP \d/ }).count() === 0, 'หน้าที่ไม่มีเอกสารผูกไว้ ไม่แสดงปุ่ม SOP');
+console.log('ปฏิทินรายลูกค้า');
+await p.goto(BASE + `/clients/${c1}`);
+await p.getByRole('button', { name: 'กำหนดยื่น' }).click();
+await p.waitForURL(/\/calendar\?client=/);
+await p.getByText('ตามเอกสาร', { exact: false }).first().waitFor();
+ok(await p.getByText('ตามเอกสารอีกราย').count() === 0, 'ปฏิทินกรองเฉพาะลูกค้าที่เลือกจาก Profile');
+console.log('หลาย บ.บัญชี');
+await p.goto(BASE + '/');
+await p.getByLabel('บ.บัญชี').first().click();
+await p.locator('.ant-select-item-option').filter({ hasText: 'MAX-AUDIT' }).click();
+await p.waitForTimeout(800);
+{ const hit = p.getByText('บจก. ลูกค้าปฏิทิน').filter({ visible: true }); ok(await hit.count() === 0 && await p.getByText(/ลูกค้าอีกราย/).count() > 0, 'เลือก บ.บัญชีแล้วภาพรวมกรองตาม', await hit.evaluateAll((es) => es.map((e) => e.outerHTML.slice(0, 200)))); }
+await p.getByLabel('บ.บัญชี').first().click();
+await p.locator('.ant-select-item-option').filter({ hasText: 'ทุก บ.บัญชี' }).click();
+console.log('มือถือจอเล็ก 360px');
+const m = await page(email, 'Owner12345', { width: 360, height: 740 });
+for (const path of ['/', '/clients', `/clients/${c1}`, '/monthly', '/calendar', '/owner', '/km/news', '/settings', '/users', '/plan', '/account', '/manual']) {
+  await m.goto(BASE + path); await m.waitForTimeout(900);
+  const over = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  ok(over <= 1, `360px ไม่ล้นจอ ${path}`, over);
+}
+await m.goto(BASE + '/'); await m.waitForTimeout(600); await m.screenshot({ path: `${OUT}/r5-m360-home.png` });
+const hdr = await m.evaluate(() => { const h = document.querySelector('.ant-layout-header'); return h ? h.scrollWidth - h.clientWidth : -1; });
+ok(hdr <= 1, 'แถบบนมือถือไม่ล้น (ชื่อสำนักงานยาว + เลือก บ.บัญชี)', hdr);
+await m.getByRole('navigation', { name: 'เมนูหลัก' }).getByRole('button', { name: /เมนู/ }).click();
+await m.getByRole('menuitem', { name: /ประกาศ/ }).click();
+await m.waitForURL(/\/km\/news/);
+ok(true, 'มือถือ: ปุ่มเมนูล่างเปิดเมนูทั้งหมด แล้วไปหน้าอื่นได้');
+ok(errors.length === 0, 'ไม่มี error ในหน้าเว็บ', errors);
+await b.close();
+await su('POST', `/api/admin/tenants/${t.id}/cancel`);
+await su('POST', `/api/admin/tenants/${t.id}/purge`, { confirm: 'สำนักงานบัญชีทดสอบรอบห้าที่มีชื่อยาวมาก' });
+console.log(`\nผ่าน ${pass} / ${pass + fails.length}`);
+process.exit(fails.length ? 1 : 0);

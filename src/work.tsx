@@ -5,7 +5,7 @@ import {
   Alert, App, Badge, Grid, Button, Card, Checkbox, Col, DatePicker, Descriptions, Empty, Form, Input, InputNumber, List, Modal, Popover, Progress, Row, Segmented, Select, Space,
   Statistic, Switch, Table, Tabs, Tag, Timeline, Typography, Upload,
 } from 'antd';
-import { BellOutlined, CheckOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, ImportOutlined, PaperClipOutlined, PlusOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
+import { BellOutlined, CalendarOutlined, CheckOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, ImportOutlined, PaperClipOutlined, PlusOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api, downloadFile } from './api';
 import { useAuth } from './auth';
@@ -665,6 +665,7 @@ export function ClientProfile() {
         title={clientName(c)}
         sub={<Space size={6} wrap>{!c.active && <Tag color="red">เลิกจ้างแล้ว</Tag>}<span>เลขนิติบุคคล {c.tax_id ?? '–'}{c.branch ? ` (${c.branch})` : ''}</span></Space>}
         extra={<>
+          {(m4 || m5) && <Button icon={<CalendarOutlined />} onClick={() => nav(`/calendar?client=${c.id}`)}>กำหนดยื่น</Button>}
           <Button icon={<EditOutlined />} onClick={() => setEditing(true)} disabled={!canWrite}>แก้ไขข้อมูล</Button>
           {manager && <Button danger={!!c.active} onClick={toggleActive} disabled={!canWrite}>{c.active ? 'เลิกจ้าง' : 'กลับมาใช้งาน'}</Button>}
         </>}

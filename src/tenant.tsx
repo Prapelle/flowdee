@@ -1,5 +1,5 @@
 // ฝั่งสำนักงานบัญชี
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert, App, Button, Card, Col, Descriptions, Empty, Form, Input, Modal, Popconfirm, Progress, Radio, Row, Select, Space, Switch, Table, Tag, Typography, Upload,
@@ -9,17 +9,24 @@ import {
 } from '@ant-design/icons';
 import { api, downloadFile } from './api';
 import { useAuth } from './auth';
-import { PageHead, Shell, type NavItem } from './shell';
+import { PageHead, Shell, SopContext, type NavItem, type SopDoc } from './shell';
 import { ChangePasswordForm } from './pages/public';
 import { errMsg, fbytes, fdate, fdatetime, fmoney, roleLabel, showTempPassword, StatusTag } from './ui';
 import { MODULES, STATUS_LABEL } from '../shared/catalog';
 import { Bell, ClientProfile, Clients, Dashboard, FirmPicker, Settings } from './work';
-import { Intake, Monthly, Yearly } from './work2';
+const Intake = lazy(() => import('./work2').then((m) => ({ default: m.Intake })));
+const Monthly = lazy(() => import('./work2').then((m) => ({ default: m.Monthly })));
+const Yearly = lazy(() => import('./work2').then((m) => ({ default: m.Yearly })));
 import { reloadMeta } from './hooks';
 import { PushCard } from './push';
-import { Board, English, Quality } from './km';
-import { HR, Logbook } from './hr';
-import { CalendarPage, Manual, OwnerDashboard } from './phase4';
+const Board = lazy(() => import('./km').then((m) => ({ default: m.Board })));
+const English = lazy(() => import('./km').then((m) => ({ default: m.English })));
+const Quality = lazy(() => import('./km').then((m) => ({ default: m.Quality })));
+const HR = lazy(() => import('./hr').then((m) => ({ default: m.HR })));
+const Logbook = lazy(() => import('./hr').then((m) => ({ default: m.Logbook })));
+const CalendarPage = lazy(() => import('./phase4').then((m) => ({ default: m.CalendarPage })));
+const Manual = lazy(() => import('./phase4').then((m) => ({ default: m.Manual })));
+const OwnerDashboard = lazy(() => import('./phase4').then((m) => ({ default: m.OwnerDashboard })));
 import { GlobalSearch } from './search';
 
 function KmRoute() {
@@ -51,12 +58,21 @@ export function TenantApp() {
   const loc = useLocation();
   const navTo = useNavigate();
   const [unreadNews, setUnreadNews] = useState(0);
+  const [sop, setSop] = useState<SopDoc[]>([]);
   useEffect(() => {
     if (!mod('M9')) return;
+    api.get<{ docs: SopDoc[] }>('/km/qa').then((r) => setSop(r.docs)).catch(() => {});
     const load = () => api.get<{ news: number }>('/km/unread').then((r) => setUnreadNews(r.news)).catch(() => {});
     load();
     const t = setInterval(load, 120_000);
-    return () => clearInterval(t);
+    const vis = () => document.visibilityState === 'visible' && load();
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+  }, [me?.tenant?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { // อ่านประกาศแล้วตัวเลขบนเมนูลดทันที / แก้เอกสารคุณภาพแล้ว SOP อัปเดต
+    if (!mod('M9')) return;
+    if (loc.pathname.startsWith('/km/news')) setTimeout(() => api.get<{ news: number }>('/km/unread').then((r) => setUnreadNews(r.news)).catch(() => {}), 1500);
+    if (loc.pathname.startsWith('/km/quality')) return () => { api.get<{ docs: SopDoc[] }>('/km/qa').then((r) => setSop(r.docs)).catch(() => {}); };
   }, [loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   const items: NavItem[] = [
     { key: '/', label: 'ภาพรวม', short: 'ภาพรวม', icon: <AppstoreOutlined /> },
@@ -91,7 +107,9 @@ export function TenantApp() {
     { key: 'man', icon: <QuestionCircleOutlined />, label: 'คู่มือการใช้งาน', onClick: () => navTo('/manual') },
   ];
   return (
+    <SopContext.Provider value={sop}>
     <Shell items={items} footer={footer} tabs={tabs} userItems={userItems} search={<GlobalSearch pages={pages} clientsOn={mod('M2')} />} title={me?.tenant?.name ?? 'ระบบบริหารงานสำนักงานบัญชี'} banner={<SubscriptionBanner />} headerExtra={<><FirmPicker />{mod('M6') || mod('M2') ? <Bell /> : null}</>}>
+      <Suspense fallback={<Card loading bordered={false} style={{ background: 'transparent' }} />}>
       <Routes>
         <Route path="/" element={mod('M6') ? <Dashboard /> : <Home />} />
         {mod('M2') && <Route path="/clients" element={<Clients />} />}
@@ -114,7 +132,9 @@ export function TenantApp() {
         <Route path="/account" element={<Account />} />
         <Route path="*" element={<Empty description="ไม่พบหน้านี้" />} />
       </Routes>
+      </Suspense>
     </Shell>
+    </SopContext.Provider>
   );
 }
 

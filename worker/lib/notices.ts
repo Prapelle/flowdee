@@ -18,25 +18,37 @@ export interface Notice { key: string; kind: Kind; type: 'follow' | 'missing' | 
 export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | null): Promise<Notice[]> {
   const tId = t.tenant.id;
   const today = todayTH();
-  const cls = await clients.list(db, tId, false, firm);
+  const period = defaultPeriod(today), cur = defaultFy(today);
+  // ดึงข้อมูลทุกส่วนพร้อมกัน (ลดเวลารอฐานข้อมูล)
+  const none = Promise.resolve(null);
+  const [cls, follows, missAll, monRows, yCur, gCur, yPrev, gPrev] = await Promise.all([
+    clients.list(db, tId, false, firm),
+    t.modules.M2 ? comments.openFollows(db, tId, addDays(today, 3)) : none,
+    t.modules.M3 ? missing.list(db, tId) : none,
+    t.modules.M4 ? monthly.forPeriod(db, tId, period) : none,
+    t.modules.M5 ? yearly.forYear(db, tId, cur) : none,
+    t.modules.M5 ? groups.list(db, tId, cur) : none,
+    t.modules.M5 ? yearly.forYear(db, tId, cur - 1) : none,
+    t.modules.M5 ? groups.list(db, tId, cur - 1) : none,
+  ]);
   const cById = new Map(cls.map((x) => [x.id, x]));
   const out: Notice[] = [];
   const nm = (id: string) => clientName(cById.get(id)!);
   const days = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 864e5);
 
   if (t.modules.M2)
-    for (const f of await comments.openFollows(db, tId, addDays(today, 3))) {
+    for (const f of follows ?? []) {
       if (!cById.has(f.client_id)) continue;
       out.push({ key: `fu:${f.id}:${f.follow_date}`, kind: f.follow_date! < today ? 'overdue' : 'todo', type: 'follow', title: `ติดตาม: ${f.body.slice(0, 70)}`, detail: nm(f.client_id), date: f.follow_date, client_id: f.client_id, owner_id: f.user_id, href: `/clients/${f.client_id}` });
     }
   if (t.modules.M3)
-    for (const m of await missing.list(db, tId)) {
+    for (const m of missAll ?? []) {
       if (m.done || !m.due_date || days(m.due_date) > 7 || !cById.has(m.client_id)) continue;
       out.push({ key: `ms:${m.id}:${m.due_date}`, kind: m.due_date < today ? 'overdue' : 'todo', type: 'missing', title: `ตามเอกสาร: ${m.item}${m.period ? ` (${periodLabel(m.period)})` : ''}`, detail: nm(m.client_id), date: m.due_date, client_id: m.client_id, owner_id: cById.get(m.client_id)!.owner_id, href: `/clients/${m.client_id}` });
     }
   if (t.modules.M4) {
-    const period = defaultPeriod(today), due = monthlyDue(period), pl = periodLabel(period);
-    const rows = new Map((await monthly.forPeriod(db, tId, period)).map((r) => [r.client_id, r]));
+    const due = monthlyDue(period), pl = periodLabel(period);
+    const rows = new Map((monRows ?? []).map((r) => [r.client_id, r]));
     for (const cl of cls) {
       const r = rows.get(cl.id), st = r?.status ?? 'รอเอกสาร';
       const base = { date: due, client_id: cl.id, owner_id: cl.owner_id, detail: clientName(cl), href: '/monthly', type: 'monthly' as const };
@@ -48,9 +60,8 @@ export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | 
     }
   }
   if (t.modules.M5) {
-    const cur = defaultFy(today);
     for (const fy of [cur, cur - 1]) {
-      const [rows, gs] = await Promise.all([yearly.forYear(db, tId, fy), groups.list(db, tId, fy)]);
+      const rows = (fy === cur ? yCur : yPrev) ?? [], gs = (fy === cur ? gCur : gPrev) ?? [];
       const gById = new Map(gs.map((g) => [g.id, g]));
       const byId = new Map(rows.map((r) => [r.client_id, r]));
       for (const cl of cls) {
