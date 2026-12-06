@@ -18,10 +18,12 @@ export type SaleInput = Pick<SaleRow, 'firm_id' | 'type' | 'doc_no' | 'doc_date'
 const money = (items: SaleItem[], vat: boolean) => { const t = saleTotals(items, vat); return { sub: t.sub, vat_amt: t.vat, wht: t.wht, net: t.net }; };
 
 export const sales = {
-  list: (db: DB, tenantId: string, f: { type?: string; client?: string; limit?: number }) => {
+  list: (db: DB, tenantId: string, f: { type?: string; client?: string; firm?: string; year?: number; limit?: number }) => {
     const where = ['tenant_id = ?'], args: unknown[] = [tenantId];
     if (f.type) { where.push('type = ?'); args.push(f.type); }
     if (f.client) { where.push('client_id = ?'); args.push(f.client); }
+    if (f.firm) { where.push('firm_id = ?'); args.push(f.firm); }
+    if (f.year) { where.push('doc_date BETWEEN ? AND ?'); args.push(`${f.year}-01-01`, `${f.year}-12-31`); }
     return all<SaleRow>(db, `SELECT * FROM sales_docs WHERE ${where.join(' AND ')} ORDER BY doc_date DESC, created_at DESC LIMIT ?`, ...args, f.limit ?? 1000);
   },
   get: (db: DB, tenantId: string, id: string) => one<SaleRow>(db, 'SELECT * FROM sales_docs WHERE id = ? AND tenant_id = ?', id, tenantId),

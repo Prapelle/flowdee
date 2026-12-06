@@ -452,6 +452,11 @@ const ACTION_LABEL: Record<string, string> = {
   'admin.tenant.purge': 'ทีม flowdee ลบสำนักงานถาวร', 'admin.plan.update': 'แก้ไขแพ็กเกจ', 'admin.admin.create': 'เพิ่มทีม flowdee', 'setup.super_admin': 'ตั้งค่าระบบครั้งแรก (สร้างทีม flowdee คนแรก)',
   'client.create': 'เพิ่มบริษัทลูกค้า', 'client.update': 'แก้ไขข้อมูลลูกค้า', 'client.deactivate': 'เลิกจ้างลูกค้า', 'client.import': 'นำเข้าลูกค้าจาก Excel',
   'receipt.create': 'ออกใบรับ-ส่งเอกสาร', 'monthly.status': 'เปลี่ยนสถานะงานรายเดือน', 'series.update': 'ตั้งค่าเลขที่เอกสาร',
+  'monthly.submit': 'ส่งตรวจงานภาษี', 'monthly.approve': 'อนุมัติงานภาษี', 'monthly.return': 'ตีกลับงานภาษี', 'monthly.review_reset': 'แก้ยอดหลังอนุมัติ (ต้องตรวจใหม่)',
+  'post.news': 'ออกประกาศ', 'post.meet': 'บันทึกรายงานการประชุม', 'post.update': 'แก้ไขประกาศ/รายงานการประชุม', 'post.delete': 'ลบประกาศ/รายงานการประชุม',
+  'hr.plan.create': 'เพิ่มหลักสูตรในแผนพัฒนาบุคลากร', 'hr.plan.delete': 'ลบหลักสูตรจากแผนพัฒนาบุคลากร',
+  'sales.create': 'ออกเอกสารขาย/ค่าใช้จ่าย', 'sales.update': 'แก้ไขเอกสารขาย/ค่าใช้จ่าย', 'sales.pay': 'รับชำระและออกใบเสร็จ', 'sales.void': 'ยกเลิกเอกสาร',
+  'sales.qt_status': 'เปลี่ยนสถานะใบเสนอราคา', 'sales.monthly_batch': 'ออกใบแจ้งหนี้รายเดือนเป็นชุด', 'sales.pv_approve': 'อนุมัติค่าใช้จ่าย', 'sales.pv_reject': 'ไม่อนุมัติค่าใช้จ่าย', 'sales.pv_paid': 'บันทึกจ่ายค่าใช้จ่าย',
   'auditor.create': 'เพิ่มผู้สอบบัญชี', 'auditor.update': 'แก้ไขผู้สอบบัญชี', 'group.create': 'สร้างรอบปิดงบ', 'group.update': 'แก้ไขรอบปิดงบ', 'group.delete': 'ลบรอบปิดงบ',
 };
 /** แปลงรายละเอียด JSON ให้อ่านง่าย: คีย์ภาษาไทย คั่นด้วย · */
@@ -459,12 +464,15 @@ const DETAIL_KEY: Record<string, string> = {
   period: 'งวด', status: 'สถานะ', client: 'ลูกค้า', items: 'รายการ', fy: 'ปีบัญชี', prefix: 'อักษรนำหน้า', fmt: 'รูปแบบ', reset: 'เริ่มนับใหม่', next: 'เลขถัดไป',
   fields: 'ช่องที่แก้', size: 'ขนาด (ไบต์)', files: 'จำนวนไฟล์', total_bytes: 'ขนาดรวม (ไบต์)', plan: 'แพ็กเกจ', is_trial: 'ทดลองใช้', starts: 'เริ่ม', expires: 'หมดอายุ',
   hours: 'ชั่วโมง', from: 'จาก', to: 'เป็น', role: 'บทบาท', email: 'อีเมล', name: 'ชื่อ',
+  note: 'หมายเหตุ', type: 'ประเภท', ivs: 'ใบแจ้งหนี้', via: 'ช่องทาง', reason: 'เหตุผล', count: 'จำนวน', title: 'เรื่อง', doc_no: 'เลขที่', course: 'หลักสูตร',
 };
 export function detailText(v: string | null) {
   if (!v) return '';
   try {
     const o = JSON.parse(v);
     if (!o || typeof o !== 'object' || Array.isArray(o)) return String(v);
+    const TYPE: Record<string, string> = { QT: 'ใบเสนอราคา', BL: 'ใบวางบิล', IV: 'ใบแจ้งหนี้', RC: 'ใบเสร็จรับเงิน', PV: 'ใบสำคัญจ่าย' };
+    if (typeof o.type === 'string' && TYPE[o.type]) o.type = TYPE[o.type];
     return Object.entries(o).filter(([, x]) => x !== null && x !== undefined && x !== '').map(([k, x]) => `${DETAIL_KEY[k] ?? k}: ${Array.isArray(x) ? x.join(', ') : typeof x === 'object' ? JSON.stringify(x) : x === true ? 'ใช่' : x === false ? 'ไม่' : x}`).join(' · ');
   } catch { return String(v); }
 }

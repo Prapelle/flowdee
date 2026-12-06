@@ -594,8 +594,10 @@ workRoutes.post('/notifications/read', async (c) => {
 workRoutes.get('/dashboard', requireModule('M6'), async (c) => {
   const db = c.env.DB, t = tid(c), uid = c.get('session').user.id, today = todayTH();
   const period = defaultPeriod(today), fy = defaultFy(today);
-  const [cls, mon, yr, gs, miss, notices, us] = await Promise.all([
+  const [cls, mon, yr, gs, miss, notices, us, read, ivOpen] = await Promise.all([
     clients.list(db, t, false, firmQ(c)), monthly.forPeriod(db, t, period), yearly.forYear(db, t, fy), groups.list(db, t, fy), missing.openCounts(db, t), buildNotices(c.env.DB, c.get('t'), firmQ(c)), users.listTenant(db, t),
+    reads.forUser(db, uid),
+    c.get('t').modules.M7 ? db.prepare("SELECT client_id, net, due_date FROM sales_docs WHERE tenant_id = ? AND type = 'IV' AND paid = 0 AND voided = 0").bind(t).all<{ client_id: string | null; net: number; due_date: string | null }>().then((r) => r.results) : Promise.resolve(null),
   ]);
   const mById = new Map(mon.map((m) => [m.client_id, m]));
   const yById = new Map(yr.map((y) => [y.client_id, y]));
@@ -620,9 +622,10 @@ workRoutes.get('/dashboard', requireModule('M6'), async (c) => {
       notices: notices.filter((n) => n.owner_id === u.id).length,
     };
   }).filter((p) => p.clients || p.notices);
-  const read = await reads.forUser(db, uid);
+  const ivs = ivOpen?.filter((v) => v.client_id && ids.has(v.client_id)) ?? null;
   return c.json({
     today, period, fy, due: monthlyDue(period),
+    invoices: ivs ? { count: ivs.length, net: ivs.reduce((a, v) => a + v.net, 0), overdue: ivs.filter((v) => v.due_date && v.due_date < today).length } : null,
     clients: cls.length, myClients: cls.filter((x) => x.owner_id === uid).length,
     counts: { overdue: notices.filter((n) => n.kind === 'overdue').length, review: notices.filter((n) => n.kind === 'review').length, todo: notices.filter((n) => n.kind === 'todo').length },
     monthly: { done: doneM, total: cls.length, taxTotal, feeTotal, feeGot },

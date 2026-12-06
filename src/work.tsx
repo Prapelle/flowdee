@@ -1,5 +1,5 @@
 // เฟส 1: ภาพรวม แจ้งเตือน บริษัทลูกค้า Profile และตั้งค่า
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Alert, App, Badge, Grid, Button, Card, Checkbox, Col, DatePicker, Descriptions, Empty, Form, Input, InputNumber, List, Modal, Popover, Progress, Row, Segmented, Select, Space,
@@ -14,7 +14,7 @@ import { activeUsers, firmShort, reloadMeta, useCanWrite, useFirm, useFirmPath, 
 import { copyText, errMsg, fbytes, fdate, fdatetime, FormModal, ThDate } from './ui';
 import { downloadCsv, readTable } from './xlsx';
 import { PushNudge } from './push';
-import { ClientFinance } from './sales';
+const ClientFinance = lazy(() => import('./sales').then((m) => ({ default: m.ClientFinance })));
 import {
   baht, CLIENT_PREFIXES, clientName, FILE_CATS, FORMS, missingMessage, mTone, periodLabel, RESETS, thDate,
 } from '../shared/accounting';
@@ -191,6 +191,12 @@ export function Dashboard() {
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}><Typography.Text>งบปี {data.fy + 543} ยื่นครบ</Typography.Text><Typography.Text strong>{data.yearly.done} / {data.yearly.total}</Typography.Text></div>
                 <Progress percent={pct(data.yearly.done, data.yearly.total)} showInfo={false} strokeColor="#1D63B8" />
               </div>
+              {data.invoices && (
+                <div onClick={() => nav('/billing?tab=IV')} style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', padding: '10px 12px', background: data.invoices.overdue ? '#FFF4F2' : '#F5F7F6', borderRadius: 8 }}>
+                  <span><Typography.Text>ใบแจ้งหนี้ค้างชำระ {data.invoices.count} ใบ</Typography.Text>{data.invoices.overdue > 0 && <Typography.Text type="danger" style={{ fontSize: 12.5 }}> · เกินกำหนด {data.invoices.overdue}</Typography.Text>}</span>
+                  <Typography.Text strong>{baht(data.invoices.net)}</Typography.Text>
+                </div>
+              )}
               <Row gutter={12}>
                 <Col span={12}><Statistic title="ยอดภาษีรวมงวดนี้" value={baht(m.taxTotal)} valueStyle={{ fontSize: 18 }} /></Col>
                 <Col span={12}><Statistic title="เอกสารค้างรับ" value={data.missingOpen} suffix="รายการ" valueStyle={{ fontSize: 18 }} /></Col>
@@ -681,8 +687,8 @@ export function ClientProfile() {
             { key: 'missing', label: `เอกสารค้าง${openMissing.length ? ` (${openMissing.length})` : ''}`, children: missingTab },
           ] : []),
           ...(m4 ? [{ key: 'monthly', label: 'งานรายเดือน', children: monthlyTab }] : []),
+          ...(m7 ? [{ key: 'finance', label: 'การเงิน', children: <Suspense fallback={<Card loading bordered={false} />}><ClientFinance clientId={c.id} /></Suspense> }] : []),
           ...(m5 ? [{ key: 'yearly', label: `ปิดงบปี ${data.fy + 543}`, children: yearlyTab }] : []),
-          ...(m7 ? [{ key: 'finance', label: 'การเงิน', children: <ClientFinance clientId={c.id} /> }] : []),
         ]} />
       </Card>
       <Modal open={editing} title="แก้ไขข้อมูลบริษัท" footer={null} onCancel={() => setEditing(false)} width={900} destroyOnClose>

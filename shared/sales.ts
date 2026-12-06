@@ -2,9 +2,9 @@
 export type SaleType = 'QT' | 'BL' | 'IV' | 'RC' | 'PV';
 export const SALE_TYPES: { id: SaleType; name: string; en: string; short: string }[] = [
   { id: 'QT', name: 'ใบเสนอราคา', en: 'QUOTATION', short: 'ใบเสนอราคา' },
-  { id: 'IV', name: 'ใบแจ้งหนี้', en: 'INVOICE', short: 'ใบแจ้งหนี้' },
   { id: 'BL', name: 'ใบวางบิล', en: 'BILLING NOTE', short: 'ใบวางบิล' },
-  { id: 'RC', name: 'ใบเสร็จรับเงิน', en: 'RECEIPT', short: 'ใบเสร็จ' },
+  { id: 'IV', name: 'ใบแจ้งหนี้', en: 'INVOICE', short: 'ใบแจ้งหนี้' },
+  { id: 'RC', name: 'ใบเสร็จรับเงิน', en: 'RECEIPT', short: 'ใบเสร็จรับเงิน' },
   { id: 'PV', name: 'ใบสำคัญจ่าย', en: 'PAYMENT VOUCHER', short: 'ค่าใช้จ่าย' },
 ];
 export const saleType = (t: string) => SALE_TYPES.find((x) => x.id === t)!;

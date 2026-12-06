@@ -1,5 +1,5 @@
 // เฟส 1: รับ-ส่งเอกสาร (FM-02-01/02/05) · งานประจำเดือน (FM-03-01) · ปิดงบ (FM-07-01) · วันยื่นงบ (FM-08-01)
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   App, Button, Card, Checkbox, Col, DatePicker, Descriptions, Divider, Drawer, Empty, Form, Grid, Input, InputNumber, List, Modal, Popconfirm, Radio, Row, Select, Space, Statistic, Table, Tabs, Tag, Tooltip, Typography,
@@ -8,7 +8,7 @@ import { CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined, PrinterOutlin
 import dayjs from 'dayjs';
 import { api } from './api';
 import { useAuth } from './auth';
-import { MonthlyInvoiceButton } from './sales';
+const MonthlyInvoiceButton = lazy(() => import('./sales').then((m) => ({ default: m.MonthlyInvoiceButton })));
 import { PageHead } from './shell';
 import { firmShort, useCanWrite, useFirmPath, useLoad, useManager, useMeta, useModule, userName, activeUsers } from './hooks';
 import { copyText, errMsg, fdate, ThDate } from './ui';
@@ -283,13 +283,13 @@ export function MonthlyDrawer({ row, period, onClose, onSaved }: { row: any | nu
   useEffect(() => {
     if (row) form.setFieldsValue({ ...Object.fromEntries(TAX_FIELDS.map((f) => [f.key, row.m[f.key] / 100])), pay_by: row.m.pay_by ?? row.client.pay_by, note: row.m.note, status: row.m.status, docs: row.m.docs, fee_paid: !!row.m.fee_paid });
   }, [row, form]);
-  const [ivNo, setIvNo] = useState<string | null>(null);
+  const [ivNo, setIvNo] = useState<{ no: string; due: string | null } | null>(null);
   const m7 = useModule('M7');
   useEffect(() => setIvNo(null), [row?.client.id, period]);
   if (!row) return null;
   const cur = { ...row.m, ...Object.fromEntries(TAX_FIELDS.map((f) => [f.key, Math.round(((vals?.[f.key] as number) ?? row.m[f.key] / 100) * 100)])), pay_by: vals?.pay_by ?? row.m.pay_by };
   const calc = monthlyCalc(cur, row.client);
-  const msg = monthlyMessage(row.client, cur, period) + (ivNo ? `\nอ้างอิงใบแจ้งหนี้เลขที่ ${ivNo}` : '');
+  const msg = monthlyMessage(row.client, cur, period) + (ivNo ? `\nอ้างอิงใบแจ้งหนี้เลขที่ ${ivNo.no}${ivNo.due ? `\n\n***ชำระภายในวันที่ ${thDate(ivNo.due)} ก่อน 15.00 น. นะคะ` : ''}` : '');
   const save = async () => {
     const v = form.getFieldsValue();
     setSaving(true);
@@ -336,7 +336,7 @@ export function MonthlyDrawer({ row, period, onClose, onSaved }: { row: any | nu
       <Input.TextArea value={msg} readOnly autoSize={{ minRows: 8 }} style={{ marginTop: 6, fontSize: 13 }} />
       <Space wrap style={{ marginTop: 8 }}>
         <Button icon={<CopyOutlined />} onClick={() => copyText(msg)}>คัดลอกข้อความ</Button>
-        {m7 && <MonthlyInvoiceButton clientId={row.client.id} period={period} onIv={setIvNo} dirty={TAX_FIELDS.some((f) => cur[f.key] !== row.m[f.key]) || (cur.pay_by ?? row.client.pay_by) !== (row.m.pay_by ?? row.client.pay_by)} />}
+        {m7 && <Suspense fallback={null}><MonthlyInvoiceButton clientId={row.client.id} period={period} onIv={setIvNo} dirty={TAX_FIELDS.some((f) => cur[f.key] !== row.m[f.key]) || (cur.pay_by ?? row.client.pay_by) !== (row.m.pay_by ?? row.client.pay_by)} /></Suspense>}
       </Space>
     </Drawer>
   );

@@ -191,12 +191,12 @@ function PayModal({ first, onClose, onDone }: { first: SaleDoc; onClose: () => v
 }
 
 /* ====================== ฟอร์มสร้าง/แก้ไขเอกสาร ====================== */
-interface Draft { id: string; type: SaleType; firm_id: string; client_id: string | null; vendor: string; cat: string; doc_date: string; due_date: string | null; items: SaleItem[]; vat: boolean; note: string; refs: string[]; refNos: string[] }
+interface Draft { id: string; doc_no?: string; type: SaleType; firm_id: string; client_id: string | null; vendor: string; cat: string; doc_date: string; due_date: string | null; items: SaleItem[]; vat: boolean; note: string; refs: string[]; refNos: string[] }
 export function newDraft(type: SaleType, firm: string, today: string, client?: { id: string; firm_id: string } | null): Draft {
   return { id: '', type, firm_id: client?.firm_id || firm, client_id: client?.id ?? null, vendor: '', cat: EXP_CATS[0], doc_date: today, due_date: null, items: [{ d: '', q: 1, p: 0, w: type === 'PV' ? 0 : 3 }], vat: false, note: '', refs: [], refNos: [] };
 }
 export const draftFrom = (x: DocDetail): Draft => ({
-  id: x.doc.id, type: x.doc.type, firm_id: x.doc.firm_id, client_id: x.doc.client_id, vendor: x.doc.vendor ?? '', cat: x.doc.cat ?? EXP_CATS[0], doc_date: x.doc.doc_date,
+  id: x.doc.id, doc_no: x.doc.doc_no, type: x.doc.type, firm_id: x.doc.firm_id, client_id: x.doc.client_id, vendor: x.doc.vendor ?? '', cat: x.doc.cat ?? EXP_CATS[0], doc_date: x.doc.doc_date,
   due_date: x.doc.due_date, items: x.doc.items.map((i) => ({ ...i })), vat: !!x.doc.vat, note: x.doc.note ?? '', refs: x.doc.refs, refNos: x.refs.map((r) => r.doc_no),
 });
 
@@ -246,7 +246,7 @@ export function DocForm({ draft, onClose, onSaved }: { draft: Draft | null; onCl
         {isNew && !f.refs.length && <Col xs={24} sm={8}>{lbl('ประเภทเอกสาร')}<Select value={f.type} onChange={(t) => set({ type: t, items: f.items.map((i) => ({ ...i, w: t === 'PV' ? i.w : i.w })) })} style={{ width: '100%' }}
           options={SALE_TYPES.filter((t) => t.id !== 'RC').map((t) => ({ value: t.id, label: t.name }))} aria-label="ประเภทเอกสาร" /></Col>}
         <Col xs={24} sm={isNew && !f.refs.length ? 8 : 12}>{lbl('บ.บัญชีที่ออกเอกสาร')}<Select value={f.firm_id} disabled={!isNew} onChange={(v) => set({ firm_id: v })} style={{ width: '100%' }} options={meta?.firms.map((x) => ({ value: x.id, label: x.name }))} aria-label="บ.บัญชี" /></Col>
-        <Col xs={24} sm={isNew && !f.refs.length ? 8 : 12}>{lbl('เลขที่')}<Input value={isNew ? nextNo || '(ออกให้ตอนบันทึก)' : undefined} placeholder="ตามเดิม" disabled style={{ fontFamily: 'monospace' }} aria-label="เลขที่" /></Col>
+        <Col xs={24} sm={isNew && !f.refs.length ? 8 : 12}>{lbl('เลขที่')}<Input value={isNew ? nextNo || '(ออกให้ตอนบันทึก)' : f.doc_no} disabled style={{ fontFamily: 'monospace' }} aria-label="เลขที่" /></Col>
         {pv ? <>
           <Col xs={24} sm={8}>{lbl('ผู้รับเงิน')}<Input value={f.vendor} onChange={(e) => set({ vendor: e.target.value })} placeholder="ชื่อร้าน/บริษัท/บุคคล" aria-label="ผู้รับเงิน" /></Col>
           <Col xs={24} sm={8}>{lbl('หมวดค่าใช้จ่าย')}<Select value={f.cat} onChange={(v) => set({ cat: v })} style={{ width: '100%' }} options={EXP_CATS.map((c) => ({ value: c, label: c }))} aria-label="หมวดค่าใช้จ่าย" /></Col>
@@ -344,10 +344,13 @@ export function Billing() {
   const [sp, setSp] = useSearchParams();
   const tab = (sp.get('tab') as SaleType) || 'IV';
   const [q, setQ] = useState('');
+  const [year, setYear] = useState<number | 'all'>(() => Number((meta?.today ?? new Date().toISOString()).slice(0, 4)));
   const [draft, setDraft] = useState<Draft | null>(null);
   const [batch, setBatch] = useState(false);
-  const list = useLoad<{ today: string; docs: SaleDoc[] }>(useFirmPath(`/sales?type=${tab}`));
-  const stats = useLoad<{ month: string; openIv: { count: number; net: number; overdue: number }; rcMonth: number; pvMonth: number; pvPending: number; counts: Record<string, number> }>(useFirmPath('/sales/stats'));
+  const list = useLoad<{ today: string; docs: SaleDoc[] }>(useFirmPath(`/sales?type=${tab}${year === 'all' ? '' : `&year=${year}`}`));
+  const stats = useLoad<{ month: string; openIv: { count: number; net: number; overdue: number }; rcMonth: number; pvMonth: number; pvPending: number; counts: Record<string, number>; years: number[] }>(useFirmPath(`/sales/stats${year === 'all' ? '' : `?year=${year}`}`));
+  const curY = Number((meta?.today ?? '2026').slice(0, 4));
+  const years = [...new Set([curY, ...(stats.data?.years ?? [])])].sort((a, b) => b - a);
   const viewId = sp.get('doc');
   const openDoc = (id: string | null) => { const n = new URLSearchParams(sp); if (id) n.set('doc', id); else n.delete('doc'); setSp(n); };
   const setTab = (t: string) => { const n = new URLSearchParams(sp); n.set('tab', t); n.delete('doc'); setSp(n); };
@@ -380,9 +383,9 @@ export function Billing() {
         <Col xs={12} md={6}><Card size="small" hoverable onClick={() => setTab('PV')}><Statistic title="ค่าใช้จ่ายรออนุมัติ" value={s?.pvPending ?? 0} suffix="ใบ" valueStyle={{ color: s?.pvPending ? '#C98A0B' : undefined }} /><Typography.Text type="secondary" style={{ fontSize: 12 }}>ใบสำคัญจ่าย</Typography.Text></Card></Col>
       </Row>
       <Card styles={{ body: { paddingTop: 4 } }}>
-        <Tabs activeKey={tab} onChange={setTab} tabBarExtraContent={screens.md ? <Input.Search allowClear placeholder="ค้นหาเลขที่ ลูกค้า รายการ" onChange={(e) => setQ(e.target.value)} style={{ width: 240 }} /> : undefined}
+        <Tabs activeKey={tab} onChange={setTab} tabBarExtraContent={screens.md ? <Space><Select value={year} onChange={setYear} style={{ width: 120 }} aria-label="ปี" options={[...years.map((y) => ({ value: y, label: `ปี ${y + 543}` })), { value: 'all', label: 'ทุกปี' }]} /><Input.Search allowClear placeholder="ค้นหาเลขที่ ลูกค้า รายการ" onChange={(e) => setQ(e.target.value)} style={{ width: 240 }} /></Space> : undefined}
           items={SALE_TYPES.map((x) => ({ key: x.id, label: `${x.short} ${s?.counts[x.id] ?? ''}` }))} />
-        {!screens.md && <Input.Search allowClear placeholder="ค้นหาเลขที่ ลูกค้า รายการ" onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 8 }} />}
+        {!screens.md && <Space.Compact style={{ width: '100%', marginBottom: 8 }}><Select value={year} onChange={setYear} style={{ width: 110 }} aria-label="ปี" options={[...years.map((y) => ({ value: y, label: `ปี ${y + 543}` })), { value: 'all', label: 'ทุกปี' }]} /><Input.Search allowClear placeholder="ค้นหาเลขที่ ลูกค้า รายการ" onChange={(e) => setQ(e.target.value)} /></Space.Compact>}
         {!screens.md ? (
           <List loading={list.loading} dataSource={docs} locale={{ emptyText: <Empty description={`ยังไม่มี${t.name}`} /> }} renderItem={(d) => (
             <List.Item onClick={() => openDoc(d.id)} className="fd-row" style={{ cursor: 'pointer', display: 'block', paddingInline: 4, opacity: d.voided ? 0.55 : 1 }}>
@@ -443,14 +446,14 @@ export function ClientFinance({ clientId }: { clientId: string }) {
 }
 
 /** ปุ่มใบแจ้งหนี้ในหน้ารายละเอียดงานประจำเดือน */
-export function MonthlyInvoiceButton({ clientId, period, onIv, dirty }: { clientId: string; period: string; onIv?: (no: string | null) => void; dirty?: boolean }) {
+export function MonthlyInvoiceButton({ clientId, period, onIv, dirty }: { clientId: string; period: string; onIv?: (iv: { no: string; due: string | null } | null) => void; dirty?: boolean }) {
   const nav = useNavigate();
   const { message } = App.useApp();
   const canWrite = useCanWrite();
   const { data, reload } = useLoad<{ docs: SaleDoc[] }>(`/sales?type=IV&client=${clientId}`);
   const iv = useMemo(() => (data?.docs ?? []).find((d) => d.period === period && !d.voided) ?? null, [data, period]);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { onIv?.(iv?.doc_no ?? null); }, [iv?.doc_no]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onIv?.(iv ? { no: iv.doc_no, due: iv.due_date } : null); }, [iv?.doc_no, iv?.due_date]); // eslint-disable-line react-hooks/exhaustive-deps
   if (iv?.paid) return <Button onClick={() => nav(`/billing?tab=IV&doc=${iv.id}`)}>ใบแจ้งหนี้ {iv.doc_no} (ชำระแล้ว)</Button>;
   const go = async () => {
     setBusy(true);

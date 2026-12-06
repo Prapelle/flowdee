@@ -74,11 +74,12 @@ async function blPaid(c: Context<TEnv>, list: SaleRow[]) {
 salesRoutes.get('/', async (c) => {
   const type = c.req.query('type');
   const client = c.req.query('client') || undefined;
-  const firm = c.req.query('firm') || null;
+  const firm = c.req.query('firm') || undefined;
+  const year = c.req.query('year') ? Number(c.req.query('year')) : undefined;
   if (type && !isType(type)) fail(400, 'ประเภทเอกสารไม่ถูกต้อง');
+  if (year !== undefined && (!Number.isInteger(year) || year < 2000 || year > 2200)) fail(400, 'ปีไม่ถูกต้อง');
   const today = todayTH();
-  const [rows, { names }] = await Promise.all([sales.list(c.env.DB, tid(c), { type, client }), clientNames(c)]);
-  const list = firm ? rows.filter((d) => d.firm_id === firm) : rows;
+  const [list, { names }] = await Promise.all([sales.list(c.env.DB, tid(c), { type, client, firm, year }), clientNames(c)]);
   const paidBl = await blPaid(c, list);
   return c.json({ today, docs: list.map((d) => pub(d, today, names, paidBl(d))) });
 });
@@ -86,17 +87,32 @@ salesRoutes.get('/', async (c) => {
 salesRoutes.get('/stats', async (c) => {
   const firm = c.req.query('firm') || null;
   const today = todayTH(), m0 = today.slice(0, 7) + '-01', m1 = today.slice(0, 7) + '-31';
+  const f = firm ? ' AND firm_id = ?' : '';
+  const a = (...x: unknown[]) => (firm ? [...x, firm] : x);
   const db = c.env.DB, t = tid(c);
-  const all = (await sales.list(db, t, {})).filter((d) => !d.voided && (!firm || d.firm_id === firm));
-  const open = all.filter((d) => d.type === 'IV' && !d.paid);
-  const counts = Object.fromEntries(SALE_TYPES.map((x) => [x.id, all.filter((d) => d.type === x.id).length]));
+  const yr = Number(c.req.query('year')) || null;
+  // สรุปด้วย SQL ครั้งเดียว ไม่ต้องดึงเอกสารทั้งหมดมานับ
+  const [r1, r2, r3] = await db.batch([
+    db.prepare(`SELECT type, COUNT(*) AS n,
+        SUM(CASE WHEN type = 'IV' AND paid = 0 THEN net ELSE 0 END) AS open_net,
+        SUM(CASE WHEN type = 'IV' AND paid = 0 THEN 1 ELSE 0 END) AS open_n,
+        SUM(CASE WHEN type = 'IV' AND paid = 0 AND due_date < ? THEN 1 ELSE 0 END) AS overdue,
+        SUM(CASE WHEN type = 'RC' AND doc_date BETWEEN ? AND ? THEN net ELSE 0 END) AS rc_m,
+        SUM(CASE WHEN type = 'PV' AND status <> 'ไม่อนุมัติ' AND doc_date BETWEEN ? AND ? THEN sub + vat_amt ELSE 0 END) AS pv_m,
+        SUM(CASE WHEN type = 'PV' AND status = 'รออนุมัติ' THEN 1 ELSE 0 END) AS pv_wait
+      FROM sales_docs WHERE tenant_id = ? AND voided = 0${f} GROUP BY type`).bind(...a(today, m0, m1, m0, m1, t)),
+    db.prepare(`SELECT DISTINCT substr(doc_date, 1, 4) AS y FROM sales_docs WHERE tenant_id = ?${f} ORDER BY y DESC`).bind(...a(t)),
+    db.prepare(`SELECT type, COUNT(*) AS n FROM sales_docs WHERE tenant_id = ? AND voided = 0 AND doc_date BETWEEN ? AND ?${f} GROUP BY type`).bind(...a(t, yr ? `${yr}-01-01` : '0000', yr ? `${yr}-12-31` : '9999')),
+  ]);
+  const cnt = r3.results as { type: string; n: number }[];
+  const rows = r1.results as { type: string; n: number; open_net: number; open_n: number; overdue: number; rc_m: number; pv_m: number; pv_wait: number }[];
+  const sum = (k: keyof (typeof rows)[number]) => rows.reduce((x, r) => x + (Number(r[k]) || 0), 0);
   return c.json({
     month: today.slice(0, 7),
-    openIv: { count: open.length, net: open.reduce((a, d) => a + d.net, 0), overdue: open.filter((d) => d.due_date && d.due_date < today).length },
-    rcMonth: all.filter((d) => d.type === 'RC' && d.doc_date >= m0 && d.doc_date <= m1).reduce((a, d) => a + d.net, 0),
-    pvMonth: all.filter((d) => d.type === 'PV' && d.status !== 'ไม่อนุมัติ' && d.doc_date >= m0 && d.doc_date <= m1).reduce((a, d) => a + d.sub + d.vat_amt, 0),
-    pvPending: all.filter((d) => d.type === 'PV' && d.status === 'รออนุมัติ').length,
-    counts,
+    openIv: { count: sum('open_n'), net: sum('open_net'), overdue: sum('overdue') },
+    rcMonth: sum('rc_m'), pvMonth: sum('pv_m'), pvPending: sum('pv_wait'),
+    counts: Object.fromEntries(SALE_TYPES.map((x) => [x.id, cnt.find((r) => r.type === x.id)?.n ?? 0])),
+    years: (r2.results as { y: string }[]).map((r) => Number(r.y)),
   });
 });
 
@@ -243,7 +259,7 @@ async function syncMonthlyPaid(c: Context<TEnv>, ivs: SaleRow[], paid: boolean) 
     const f: Partial<MonthlyRow> = { fee_paid: paid ? 1 : 0 };
     // ลูกค้าโอนค่าภาษีมาให้ สนง.ชำระแทน → ขยับสถานะ
     if (paid && m && m.status === 'ยื่นแล้วรอลูกค้าโอน' && monthlyCalc(m, cl).payBy === 'office') f.status = 'ลูกค้าโอนแล้วรอสนง.ชำระ';
-    await monthly.upsert(c.env.DB, tid(c), cl.id, v.period, f, 'ใบเสร็จ');
+    await monthly.upsert(c.env.DB, tid(c), cl.id, v.period, f, uid(c));
   }
 }
 salesRoutes.post('/pay', async (c) => {
