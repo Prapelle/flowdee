@@ -260,7 +260,8 @@ async function syncMonthlyPaid(c: Context<TEnv>, ivs: SaleRow[], paid: boolean) 
     const f: Partial<MonthlyRow> = { fee_paid: paid ? 1 : 0 };
     // ลูกค้าโอนค่าภาษีมาให้ สนง.ชำระแทน → ขยับสถานะ
     if (paid && m && m.status === 'ยื่นแล้วรอลูกค้าโอน' && monthlyCalc(m, cl).payBy === 'office') f.status = 'ลูกค้าโอนแล้วรอสนง.ชำระ';
-    await monthly.upsert(c.env.DB, tid(c), cl.id, v.period, f, uid(c));
+    const s = c.get('session');
+    await monthly.upsert(c.env.DB, tid(c), cl.id, v.period, f, s.impersonator ? s.impersonator.email : s.user.name || s.user.email);
   }
 }
 salesRoutes.post('/pay', async (c) => {

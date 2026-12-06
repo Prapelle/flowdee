@@ -8,6 +8,7 @@ import { CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined, PrinterOutlin
 import dayjs from 'dayjs';
 import { api } from './api';
 import { useAuth } from './auth';
+const DocreqPanel = lazy(() => import('./docreq').then((m) => ({ default: m.DocreqPanel })));
 const MonthlyInvoiceButton = lazy(() => import('./sales').then((m) => ({ default: m.MonthlyInvoiceButton })));
 import { PageHead } from './shell';
 import { firmShort, useCanWrite, useFirmPath, useLoad, useManager, useMeta, useModule, userName, activeUsers } from './hooks';
@@ -192,12 +193,12 @@ export function Intake() {
     return !q || (!!c && clientName(c).toLowerCase().includes(ql)) || String((r as { doc_no?: string }).doc_no ?? '').toLowerCase().includes(ql) || String((r as { item?: string }).item ?? '').toLowerCase().includes(ql);
   });
   const setParam = (k: string, v: string | null) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); };
-  const tab = sp.get('tab') === 'missing' ? 'missing' : 'receipts';
+  const tab = ['missing', 'docreq'].includes(sp.get('tab') ?? '') ? sp.get('tab')! : 'receipts';
   const missRows = filterRows(missing.data?.missing ?? []).sort((a, b) => (a.done - b.done) || (a.due_date ?? '9').localeCompare(b.due_date ?? '9'));
   return (
     <>
       <PageHead
-        title="รับ-ส่งเอกสาร" sub="ทะเบียนคุมการรับเอกสาร และรายการที่ยังไม่ได้รับจากลูกค้า · เลขที่ใบรับรันแยกตาม บ.บัญชีของลูกค้า"
+        title="รับ-ส่งเอกสาร" sub="ทะเบียนคุมการรับเอกสาร Checklist ขอเอกสารรายเดือน และรายการที่ยังไม่ได้รับจากลูกค้า · เลขที่ใบรับรันแยกตาม บ.บัญชีของลูกค้า"
         extra={<>
           {presetClient && <Tag closable onClose={() => setParam('client', null)}>{clientName(cl.find((c) => c.id === presetClient) ?? { prefix: '', name: '' })}</Tag>}
           <Input.Search placeholder="ค้นหาบริษัท / เลขที่ / รายการ" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: 240 }} />
@@ -206,9 +207,10 @@ export function Intake() {
         </>}
       />
       <Card>
-        <Tabs activeKey={tab} onChange={(k) => setParam('tab', k === 'missing' ? 'missing' : null)} items={[
+        <Tabs activeKey={tab} onChange={(k) => setParam('tab', k === 'receipts' ? null : k)} items={[
           { key: 'receipts', label: 'ทะเบียนคุมการรับ-ส่ง', children: <ReceiptTable rows={filterRows(receipts.data?.receipts ?? [])} clients={cl} loading={receipts.loading} /> },
           { key: 'missing', label: `เอกสารที่ยังไม่ได้รับ (${missRows.filter((m) => !m.done).length})`, children: <MissingTable rows={missRows} onChange={missing.reload} clients={cl} clientId={presetClient} /> },
+          { key: 'docreq', label: 'ขอเอกสารรายเดือน', children: <Suspense fallback={<Card loading bordered={false} />}><DocreqPanel clientId={presetClient} owner={owner} q={q} /></Suspense> },
         ]} />
       </Card>
       <ReceiptModal open={open} onClose={() => { setOpen(false); setParam('new', null); }} clients={cl} clientId={presetClient}

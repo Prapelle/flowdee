@@ -14,6 +14,8 @@ import { activeUsers, firmShort, reloadMeta, useCanWrite, useFirm, useFirmPath, 
 import { copyText, errMsg, fbytes, fdate, fdatetime, FormModal, ThDate } from './ui';
 import { downloadCsv, readTable } from './xlsx';
 import { PushNudge } from './push';
+const ClientDocreqCard = lazy(() => import('./docreq').then((m) => ({ default: m.ClientDocreqCard })));
+const DocreqSettings = lazy(() => import('./docreq').then((m) => ({ default: m.DocreqSettings })));
 const ClientFinance = lazy(() => import('./sales').then((m) => ({ default: m.ClientFinance })));
 import {
   baht, CLIENT_PREFIXES, clientName, FILE_CATS, FORMS, missingMessage, mTone, periodLabel, RESETS, thDate,
@@ -683,7 +685,7 @@ export function ClientProfile() {
           { key: 'hist', label: 'ประวัติลูกค้า', children: hist },
           { key: 'files', label: `ไฟล์เอกสาร (${data.files.length})`, children: <FilesPanel client={c} files={data.files} onChange={reload} /> },
           ...(m3 ? [
-            { key: 'intake', label: `รับ-ส่งเอกสาร (${data.receipts.length})`, children: <><Button type="primary" icon={<PlusOutlined />} style={{ marginBottom: 12 }} disabled={!canWrite} onClick={() => setReceiptOpen(true)}>บันทึกใบรับ-ส่งเอกสาร</Button><ReceiptTable rows={data.receipts} client={c} /></> },
+            { key: 'intake', label: `รับ-ส่งเอกสาร (${data.receipts.length})`, children: <><Suspense fallback={null}><ClientDocreqCard clientId={c.id} /></Suspense><Button type="primary" icon={<PlusOutlined />} style={{ marginBottom: 12 }} disabled={!canWrite} onClick={() => setReceiptOpen(true)}>บันทึกใบรับ-ส่งเอกสาร</Button><ReceiptTable rows={data.receipts} client={c} /></> },
             { key: 'missing', label: `เอกสารค้าง${openMissing.length ? ` (${openMissing.length})` : ''}`, children: missingTab },
           ] : []),
           ...(m4 ? [{ key: 'monthly', label: 'งานรายเดือน', children: monthlyTab }] : []),
@@ -757,6 +759,7 @@ export function Settings() {
   const series = useLoad<{ series: any[] }>('/work/series');
   const meta = useMeta();
   const m5 = useModule('M5');
+  const m3s = useModule('M3');
   const { message } = App.useApp();
   const [editS, setEditS] = useState<any | null>(null);
   const [editA, setEditA] = useState<any | null>(null);
@@ -788,6 +791,7 @@ export function Settings() {
               {year && <GroupsPanel key={year} fy={year} />}
             </>
           ) }] : []),
+          ...(m3s ? [{ key: 'docreq', label: 'ขอเอกสารรายเดือน', children: <Suspense fallback={<Card loading bordered={false} />}><DocreqSettings /></Suspense> }] : []),
           { key: 'numbering', label: 'เลขที่เอกสาร', children: (
             <>
               <Table size="small" rowKey={(r) => r.firm_id + r.doc_type} loading={series.loading} dataSource={series.data?.series} pagination={false} scroll={{ x: 700 }} columns={[

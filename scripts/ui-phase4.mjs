@@ -117,7 +117,8 @@ ok(await a.getByRole('menuitem', { name: 'Dashboard', exact: true }).count() ===
 const mob = await page(aEmail, 'Staff12345', { width: 390, height: 844 });
 await mob.getByRole('navigation', { name: 'เมนูหลัก' }).getByRole('button', { name: /งานเดือน/ }).click();
 await mob.waitForURL(/\/monthly/);
-await mob.getByText('บจก. ลูกค้าทดสอบ 2').click();
+await mob.getByRole('heading', { name: 'งานประจำเดือน' }).waitFor();
+await mob.getByText('บจก. ลูกค้าทดสอบ 2').first().click();
 await mob.locator('.ant-drawer:visible').getByText('ผู้ทำ → ผู้ตรวจ').waitFor();
 ok(true, 'มือถือ: แถบเมนูล่าง + รายการงานประจำเดือนแบบการ์ด เปิดรายละเอียดได้');
 await mob.locator('.ant-drawer:visible .ant-drawer-close').click();

@@ -12,7 +12,7 @@ import { baht, clientName, periodLabel, thDate } from '../shared/accounting';
 import { monLabel } from '../shared/km';
 
 /* ====================== ปฏิทินกำหนดยื่น ====================== */
-interface CalEvent { date: string; kind: 'monthly' | 'form' | 'plan' | 'follow' | 'missing' | 'billing'; title: string; detail: string; client_id: string | null; owner_id: string | null; done: boolean; late: boolean; href: string }
+interface CalEvent { date: string; kind: 'monthly' | 'form' | 'plan' | 'follow' | 'missing' | 'billing' | 'docreq'; title: string; detail: string; client_id: string | null; owner_id: string | null; done: boolean; late: boolean; href: string }
 const KIND: Record<CalEvent['kind'], { label: string; color: string }> = {
   monthly: { label: 'ภาษีรายเดือน', color: '#1677ff' },
   form: { label: 'กำหนดยื่นงบ/แบบ', color: '#722ed1' },
@@ -20,6 +20,7 @@ const KIND: Record<CalEvent['kind'], { label: string; color: string }> = {
   follow: { label: 'ติดตามลูกค้า', color: '#d48806' },
   missing: { label: 'ตามเอกสาร', color: '#cf1322' },
   billing: { label: 'ครบกำหนดชำระ', color: '#389e0d' },
+  docreq: { label: 'กำหนดส่งเอกสาร', color: '#08979c' },
 };
 interface DayGroup { date: string; key: string; kind: CalEvent['kind']; title: string; items: CalEvent[] }
 /** รวมเหตุการณ์ชื่อเดียวกันในวันเดียวกัน (เช่น ภาษีรายเดือนของลูกค้าทุกราย) */
@@ -243,6 +244,9 @@ export function Manual() {
       'กด "บันทึกใบรับ" เลือกลูกค้า ติ๊กรายการเอกสาร ต้นฉบับ/สำเนา จำนวน ระบบออกเลขที่ให้อัตโนมัติ',
       'พิมพ์ใบรับให้ลูกค้าเซ็นได้จากปุ่มพิมพ์',
       'เอกสารที่ลูกค้ายังไม่ส่ง ใส่ไว้ในแท็บ "เอกสารที่ยังไม่ได้รับ" แล้วกดคัดลอกข้อความทวงไปวางใน LINE',
+      'Checklist ขอเอกสารรายเดือน: ตั้งชุดเอกสารมาตรฐานและวันที่ต้องส่งที่ ตั้งค่างานบัญชี → ขอเอกสารรายเดือน แก้เฉพาะรายได้ใน Profile ลูกค้า',
+      'ต้นเดือน เปิดแท็บ "ขอเอกสารรายเดือน" กด "คัดลอกข้อความขอ" แล้ววางในกลุ่ม LINE ของลูกค้า ระบบจำว่าขอแล้ว',
+      'ใบรับ-ส่งเอกสารที่ระบุงวด ติ๊กเอกสารที่ได้รับให้อัตโนมัติ ที่เหลือกดติ๊กเองหรือกด "ไม่มีรายการ" ช่องเอกสารในงานประจำเดือนอัปเดตตาม',
     ] },
     { key: 'monthly', title: 'งานประจำเดือน (ภาษี) และผู้ทำ → ผู้ตรวจ', show: mods.M4, steps: [
       'เลือกงวด กด "รายละเอียด" ของลูกค้า กรอกยอดภาษีแต่ละแบบ ระบบคำนวณยอดรวมและยอดโอนให้',

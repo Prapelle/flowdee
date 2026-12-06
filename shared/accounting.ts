@@ -42,6 +42,31 @@ export const CHECKLIST: [string, string[]][] = [
   ['ภาษีหัก ณ ที่จ่าย', ['หนังสือรับรองภาษีหัก ณ ที่จ่าย', 'หนังสือรับรองภาษีถูกหัก ณ ที่จ่าย']],
   ['ใบสำคัญรับ-จ่าย', ['ใบสำคัญรับ แนบใบเสร็จรับเงิน', 'ใบสำคัญจ่าย แนบใบเสร็จรับเงิน', 'ค่าไฟฟ้า', 'ค่าน้ำประปา', 'ค่าโทรศัพท์', 'แบบประกันสังคมและสำเนาใบเสร็จ']],
 ];
+/** Checklist ขอเอกสารรายเดือน: ชุดมาตรฐาน = ทุกรายการใน CHECKLIST ยกเว้น ภ.พ.30 (สนง.ทำให้) */
+export const DOCREQ_DEFAULT = CHECKLIST.flatMap(([, items]) => items).filter((i) => !i.startsWith('ภ.พ.30'));
+export const DOCREQ_DAY = 5;
+/** วันที่ลูกค้าต้องส่งเอกสารของงวด (เดือนถัดไป วันที่ day) */
+export function docreqDeadline(period: string, day: number) {
+  const [y, m] = period.split('-').map(Number);
+  const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${ny}-${String(nm).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`;
+}
+/** ข้อความขอเอกสาร (จัดกลุ่มตามหมวดใน CHECKLIST) */
+export function docreqMessage(client: { prefix: string; name: string }, period: string, pending: string[], received: number, deadline: string) {
+  const L: string[] = [`ขออนุญาตขอเอกสารประจำเดือน ${periodLabel(period)} ค่ะ`, clientName(client), ''];
+  if (received) L.push(`ได้รับแล้ว ${received} รายการ ยังขาดเอกสารดังนี้`, '');
+  const known = new Set<string>();
+  for (const [cat, items] of CHECKLIST) {
+    const mine = items.filter((i) => pending.includes(i));
+    mine.forEach((i) => known.add(i));
+    if (mine.length) L.push(cat, ...mine.map((i) => `☐ ${i}`), '');
+  }
+  const other = pending.filter((i) => !known.has(i));
+  if (other.length) L.push('อื่นๆ', ...other.map((i) => `☐ ${i}`), '');
+  L.push(`รบกวนส่งภายในวันที่ ${thDate(deadline)} นะคะ`, 'ถ้าเดือนนี้ไม่มีรายการไหน แจ้งได้เลยค่ะ ขอบคุณค่ะ');
+  return L.join('\n');
+}
 export const DELIVERY_METHODS = ['ลูกค้านำมาส่ง', 'สนง.ไปรับ', 'ไปรษณีย์', 'ส่งไฟล์ออนไลน์', 'อื่นๆ'];
 export const FILE_CATS = ['เอกสารบริษัท', 'ภาษีมูลค่าเพิ่ม', 'Bank Statement', 'ภาษีหัก ณ ที่จ่าย', 'ใบสำคัญรับ-จ่าย', 'ประกันสังคม', 'งบการเงิน', 'อื่นๆ'];
 

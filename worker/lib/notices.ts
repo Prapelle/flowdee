@@ -2,6 +2,8 @@
 import type { TenantCtx } from './tenant';
 import { clients, comments, groups, missing, monthly, yearly } from './repo-work';
 import { sales } from './repo-sales';
+import { docreqRows, docreqSettings } from './docreq';
+import { docreqDeadline } from '../../shared/accounting';
 import { addDays, todayTH } from '../../shared/catalog';
 import { clientName, FORMS, formInfo, fyEndDate, M_DONE, periodLabel, thDate, type FormKey } from '../../shared/accounting';
 
@@ -14,7 +16,7 @@ export const monthlyDue = (period: string) => { const d = new Date(period + '-15
 
 // kind: ต้องทำ (todo) / ต้องตรวจ (review) / งานค้าง (overdue) ตาม mockup
 export type Kind = 'todo' | 'review' | 'overdue';
-export interface Notice { key: string; kind: Kind; type: 'follow' | 'missing' | 'monthly' | 'form' | 'group' | 'plan' | 'billing'; title: string; detail: string; date: string | null; client_id: string | null; owner_id: string | null; href: string }
+export interface Notice { key: string; kind: Kind; type: 'follow' | 'missing' | 'monthly' | 'form' | 'group' | 'plan' | 'billing' | 'docreq'; title: string; detail: string; date: string | null; client_id: string | null; owner_id: string | null; href: string }
 
 export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | null): Promise<Notice[]> {
   const tId = t.tenant.id;
@@ -22,7 +24,7 @@ export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | 
   const period = defaultPeriod(today), cur = defaultFy(today);
   // ดึงข้อมูลทุกส่วนพร้อมกัน (ลดเวลารอฐานข้อมูล)
   const none = Promise.resolve(null);
-  const [cls, follows, missAll, monRows, yCur, gCur, yPrev, gPrev, openIv, pendPv] = await Promise.all([
+  const [cls, follows, missAll, monRows, yCur, gCur, yPrev, gPrev, openIv, pendPv, drSet] = await Promise.all([
     clients.list(db, tId, false, firm),
     t.modules.M2 ? comments.openFollows(db, tId, addDays(today, 3)) : none,
     t.modules.M3 ? missing.list(db, tId) : none,
@@ -33,6 +35,7 @@ export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | 
     t.modules.M5 ? groups.list(db, tId, cur - 1) : none,
     t.modules.M7 ? sales.openIv(db, tId) : none,
     t.modules.M7 ? sales.pendingPv(db, tId) : none,
+    t.modules.M3 ? docreqSettings(db, tId) : none,
   ]);
   const cById = new Map(cls.map((x) => [x.id, x]));
   const out: Notice[] = [];
@@ -84,6 +87,18 @@ export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | 
             out.push({ key: `yd:${cl.id}:${fy}:${f.key}`, kind: x.due < today ? 'overdue' : 'todo', type: 'form', title: `ยังไม่กำหนดวันยื่น ${f.name}`, detail: `${clientName(cl)} · กำหนด ${thDate(x.due)}`, date: x.due, client_id: cl.id, owner_id: owner, href: '/yearly' });
         }
       }
+    }
+  }
+  if (t.modules.M3 && drSet) {
+    // Checklist ขอเอกสาร: ยังไม่ได้ส่งข้อความขอ (ตั้งแต่ต้นเดือน) / เลยวันส่งแล้วยังขาด
+    const deadline = docreqDeadline(period, drSet.day), pl = periodLabel(period);
+    const rows = await docreqRows(db, tId, period, cls, drSet);
+    for (const r of rows) {
+      if (!r.pending.length) continue;
+      const m = (monRows ?? []).find((x) => x.client_id === r.client_id);
+      if (m && (m.docs === 'ไม่มีรายการ' || M_DONE.includes(m.status))) continue;
+      if (today > deadline) out.push({ key: `dq:${r.client_id}:${period}`, kind: 'overdue', type: 'docreq', title: `เอกสาร ${pl} ยังขาด ${r.pending.length} รายการ`, detail: r.name, date: deadline, client_id: r.client_id, owner_id: r.owner_id, href: '/intake?tab=docreq' });
+      else if (!r.requested) out.push({ key: `dr:${r.client_id}:${period}`, kind: 'todo', type: 'docreq', title: `ส่งข้อความขอเอกสาร ${pl}`, detail: r.name, date: deadline, client_id: r.client_id, owner_id: r.owner_id, href: '/intake?tab=docreq' });
     }
   }
   if (t.modules.M7) {

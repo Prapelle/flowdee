@@ -9,10 +9,11 @@ import {
 import { clientIp, fail, intOrNull, isEmail, isYmd, nowIso, optStr, str } from '../lib/util';
 import { pushToUsers } from '../lib/notify';
 import { pubFile } from './app';
+import { docreqRows, docreqSettings } from '../lib/docreq';
 import { buildNotices, defaultFy, defaultPeriod, monthlyDue } from '../lib/notices';
 import { addDays, todayTH } from '../../shared/catalog';
 import {
-  CLIENT_PREFIXES, clientName, DOC_TYPES, doneMonth, FORMS, formInfo, formsDone, fyEndDate, INCENTIVE, isFyEnd, M_DOCS, M_DONE, M_STATUS, monthlyCalc, periodLabel, RESETS,
+  CLIENT_PREFIXES, clientName, DOC_TYPES, DOCREQ_DAY, DOCREQ_DEFAULT, docreqDeadline, doneMonth, FORMS, formInfo, formsDone, fyEndDate, INCENTIVE, isFyEnd, M_DOCS, M_DONE, M_STATUS, monthlyCalc, periodLabel, RESETS,
   stepProgress, TAX_FIELDS, thDate, Y_GROUPS, Y_STATUS, type FormKey,
 } from '../../shared/accounting';
 
@@ -371,8 +372,7 @@ workRoutes.post('/receipts', requireModule('M3'), async (c) => {
   }, items);
   // รับเอกสารของงวดนั้น → อัปเดตสถานะเอกสารในงานประจำเดือน (ถ้ายังเป็น "รอเอกสาร")
   if (b.direction !== 'out' && b.period) {
-    const m = await monthly.get(db, t, cl.id, b.period);
-    if (!m || m.docs === 'รอเอกสาร') await monthly.upsert(db, t, cl.id, b.period, { docs: 'ได้รับบางส่วน' }, me(c));
+    await syncDocsField(c, cl, b.period);
   }
   await log(c, 'receipt.create', docNo, { client: clientName(cl), items: items.length });
   return c.json({ id, doc_no: docNo });
@@ -640,7 +640,7 @@ workRoutes.get('/dashboard', requireModule('M6'), async (c) => {
 });
 
 /* =============== เฟส 4: ปฏิทินกำหนดยื่น =============== */
-interface CalEvent { date: string; kind: 'monthly' | 'form' | 'plan' | 'follow' | 'missing' | 'billing'; title: string; detail: string; client_id: string | null; owner_id: string | null; done: boolean; late: boolean; href: string }
+interface CalEvent { date: string; kind: 'monthly' | 'form' | 'plan' | 'follow' | 'missing' | 'billing' | 'docreq'; title: string; detail: string; client_id: string | null; owner_id: string | null; done: boolean; late: boolean; href: string }
 workRoutes.get('/calendar', async (c) => {
   const db = c.env.DB, t = tid(c), tc = c.get('t'), today = todayTH();
   const month = c.req.query('month') || today.slice(0, 7);
@@ -694,6 +694,11 @@ workRoutes.get('/calendar', async (c) => {
         }
       }
     }
+  }
+  if (tc.modules.M3) {
+    const drs = await docreqSettings(db, t), dl = docreqDeadline(period, drs.day);
+    if (inM(dl)) for (const r of await docreqRows(db, t, period, cls, drs))
+      if (r.required.length) ev.push({ date: dl, kind: 'docreq', title: `กำหนดส่งเอกสาร ${periodLabel(period)}`, detail: `${r.name} · ${r.pending.length ? `ยังขาด ${r.pending.length} รายการ` : 'ครบแล้ว'}`, client_id: r.client_id, owner_id: r.owner_id, done: !r.pending.length, late: r.pending.length > 0 && today > dl, href: '/intake?tab=docreq' });
   }
   if (tc.modules.M2)
     for (const f of follows ?? [])
@@ -758,4 +763,66 @@ workRoutes.get('/owner', manage, async (c) => {
     unpaid: [...unpaid.entries()].map(([id, u]) => { const cl = cls.find((x) => x.id === id)!; return { client_id: id, name: clientName(cl), owner_id: cl.owner_id, periods: u.periods, amount: u.amount, line_group: cl.line_group }; }).sort((a, b) => b.amount - a.amount),
     people,
   });
+});
+
+/* =============== M3 Checklist ขอเอกสารรายเดือน =============== */
+/** ปรับช่อง "เอกสาร" ของงานประจำเดือนตามความครบของ Checklist */
+async function syncDocsField(c: Context<TEnv>, cl: ClientRow, period: string) {
+  const db = c.env.DB, t = tid(c);
+  const s = await docreqSettings(db, t);
+  const [r] = await docreqRows(db, t, period, [cl], s);
+  const m = await monthly.get(db, t, cl.id, period);
+  if (m?.docs === 'ไม่มีรายการ') return;
+  const have = r.required.length - r.pending.length;
+  const docs = !r.required.length ? m?.docs ?? 'รอเอกสาร' : !r.pending.length ? 'ได้รับแล้ว' : have > 0 || r.received.length ? 'ได้รับบางส่วน' : 'รอเอกสาร';
+  if (!m || m.docs !== docs) await monthly.upsert(db, t, cl.id, period, { docs }, me(c));
+}
+
+workRoutes.get('/docreq', requireModule('M3'), async (c) => {
+  const db = c.env.DB, t = tid(c), today = todayTH();
+  const period = c.req.query('period') || defaultPeriod(today);
+  if (!isPeriod(period)) fail(400, 'งวดไม่ถูกต้อง');
+  const s = await docreqSettings(db, t);
+  const cls = await clients.list(db, t, false, firmQ(c));
+  return c.json({ period, today, deadline: docreqDeadline(period, s.day), settings: s, rows: await docreqRows(db, t, period, cls, s) });
+});
+workRoutes.put('/docreq/settings', requireModule('M3'), manage, async (c) => {
+  const b = await c.req.json<{ day?: number; defaults?: string[] }>();
+  const day = Number(b.day);
+  if (!Number.isInteger(day) || day < 1 || day > 28) fail(400, 'วันที่ต้องอยู่ระหว่าง 1–28');
+  const defaults = Array.isArray(b.defaults) ? [...new Set(b.defaults.map((x) => str(x, 120)).filter(Boolean))].slice(0, 60) : DOCREQ_DEFAULT;
+  await c.env.DB.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(`docreq:${tid(c)}`, JSON.stringify({ day, defaults })).run();
+  await log(c, 'docreq.settings', null, { day, items: defaults.length });
+  return c.json({ ok: true });
+});
+workRoutes.put('/docreq/client/:id', requireModule('M3'), async (c) => {
+  const cl = await mustClient(c, c.req.param('id'));
+  const b = await c.req.json<{ items?: string[] | null }>();
+  const items = b.items === null ? null : Array.isArray(b.items) ? [...new Set(b.items.map((x) => str(x, 120)).filter(Boolean))].slice(0, 60) : fail(400, 'รายการไม่ถูกต้อง');
+  await c.env.DB.prepare('UPDATE clients SET req_docs = ?, updated_at = ? WHERE id = ? AND tenant_id = ?').bind(items ? JSON.stringify(items) : null, nowIso(), cl.id, tid(c)).run();
+  await log(c, 'docreq.client', clientName(cl), { items: items ? items.length : 'ชุดมาตรฐาน' });
+  return c.json({ ok: true });
+});
+workRoutes.put('/docreq/:clientId/:period', requireModule('M3'), async (c) => {
+  const cl = await mustClient(c, c.req.param('clientId'));
+  const period = c.req.param('period');
+  if (!isPeriod(period)) fail(400, 'งวดไม่ถูกต้อง');
+  const b = await c.req.json<{ item?: string; state?: string | null }>();
+  const item = str(b.item, 120);
+  if (!item) fail(400, 'ระบุรายการ');
+  if (b.state !== null && b.state !== 'received' && b.state !== 'none') fail(400, 'สถานะไม่ถูกต้อง');
+  const db = c.env.DB;
+  if (b.state === null) await db.prepare('DELETE FROM doc_checks WHERE client_id = ? AND period = ? AND item = ? AND tenant_id = ?').bind(cl.id, period, item, tid(c)).run();
+  else await db.prepare(`INSERT INTO doc_checks (tenant_id, client_id, period, item, state, by_user, at) VALUES (?,?,?,?,?,?,?)
+    ON CONFLICT(client_id, period, item) DO UPDATE SET state = excluded.state, by_user = excluded.by_user, at = excluded.at`).bind(tid(c), cl.id, period, item, b.state, me(c), nowIso()).run();
+  await syncDocsField(c, cl, period);
+  return c.json({ ok: true });
+});
+workRoutes.post('/docreq/:clientId/:period/requested', requireModule('M3'), async (c) => {
+  const cl = await mustClient(c, c.req.param('clientId'));
+  const period = c.req.param('period');
+  if (!isPeriod(period)) fail(400, 'งวดไม่ถูกต้อง');
+  await c.env.DB.prepare(`INSERT INTO doc_requests (tenant_id, client_id, period, requested_at, requested_by) VALUES (?,?,?,?,?)
+    ON CONFLICT(client_id, period) DO UPDATE SET requested_at = excluded.requested_at, requested_by = excluded.requested_by, times = doc_requests.times + 1`).bind(tid(c), cl.id, period, nowIso(), me(c)).run();
+  return c.json({ ok: true });
 });

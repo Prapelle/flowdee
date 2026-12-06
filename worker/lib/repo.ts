@@ -101,6 +101,7 @@ export const tenants = {
       db.prepare('DELETE FROM doc_counters WHERE firm_id IN (SELECT id FROM firms WHERE tenant_id = ?)').bind(id),
       db.prepare('DELETE FROM post_reads WHERE post_id IN (SELECT id FROM posts WHERE tenant_id = ?)').bind(id),
       db.prepare("DELETE FROM app_settings WHERE key = 'qa_seeded:' || ?").bind(id),
+      db.prepare("DELETE FROM app_settings WHERE key = 'docreq:' || ?").bind(id),
       ...[...PHASE3_TABLES, ...PHASE1_TABLES, 'usage_counters', 'audit_logs', 'payments', 'files', 'firms', 'tenant_modules', 'sessions'].map((tb) =>
         db.prepare(`DELETE FROM ${tb} WHERE tenant_id = ?`).bind(id),
       ),

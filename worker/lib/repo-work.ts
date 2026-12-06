@@ -74,7 +74,7 @@ export const groups = {
 /* ---------------- บริษัทลูกค้า ---------------- */
 export interface ClientRow {
   id: string; tenant_id: string; firm_id: string; prefix: string; name: string; tax_id: string | null; branch: string | null;
-  owner_id: string | null; reviewer_id: string | null; auditor_id: string | null; fee: number; wht3: number; pay_by: string; fy_end: string;
+  owner_id: string | null; reviewer_id: string | null; req_docs: string | null; auditor_id: string | null; fee: number; wht3: number; pay_by: string; fy_end: string;
   contact_name: string | null; contact_phone: string | null; contact_email: string | null; line_group: string | null; address: string | null; note: string | null;
   active: number; created_at: string; updated_at: string;
 }
@@ -230,4 +230,4 @@ export const reads = {
 };
 
 /** ตารางของเฟส 1 สำหรับลบ Tenant และส่งออกข้อมูล */
-export const PHASE1_TABLES = ['yearly_close', 'monthly_tax', 'missing_docs', 'receipt_items', 'receipts', 'client_comments', 'clients', 'close_groups', 'doc_series', 'auditors'];
+export const PHASE1_TABLES = ['doc_checks', 'doc_requests', 'yearly_close', 'monthly_tax', 'missing_docs', 'receipt_items', 'receipts', 'client_comments', 'clients', 'close_groups', 'doc_series', 'auditors'];
