@@ -92,7 +92,7 @@ ok(await fm.getByText('หนึ่งหมื่นสามพันห้า
 await fm.getByRole('button', { name: 'บันทึก' }).click();
 await p.locator('.ant-modal:visible').getByRole('button', { name: 'ลูกค้าอนุมัติ' }).click();
 await p.getByText('บันทึกลูกค้าอนุมัติแล้ว').waitFor();
-await p.locator('.ant-modal:visible').getByRole('button', { name: 'สร้างใบแจ้งหนี้' }).click();
+await p.locator('.ant-modal:visible').getByRole('button', { name: 'สร้างใบแจ้งหนี้จากใบเสนอราคา' }).click();
 await p.locator('.ant-modal:visible').last().getByText(/อ้างอิง QT/).waitFor();
 await p.locator('.ant-modal:visible').last().getByRole('button', { name: 'บันทึก' }).click();
 await p.locator('.ant-modal:visible').getByText(/ใบแจ้งหนี้ IV\d{4}-00\d/).first().waitFor();

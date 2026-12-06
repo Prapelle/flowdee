@@ -156,6 +156,13 @@ ok(r.status === 200, 'แนบใบเสร็จกับใบสำคั�
 r = await ow('GET', `/api/sales/${pv}`);
 ok(r.data.files.length === 1 && r.data.doc.status_text === 'จ่ายแล้ว', 'ดูใบสำคัญจ่าย: ไฟล์แนบ + สถานะจ่ายแล้ว');
 
+console.log('หลาย บ.บัญชี / ตั้งค่าเลขที่');
+const f2 = (await ow('POST', '/api/app/firms', { name: 'บริษัท สอง จำกัด', short_name: 'TWO' })).data.id;
+r = await ow('POST', '/api/sales', { type: 'IV', firm_id: f2, client_id: c1, doc_date: today, items: [{ d: 'x', q: 1, p: 100, w: 0 }] });
+ok(r.status === 400, 'ออกเอกสารให้ลูกค้าคนละ บ.บัญชี ถูกปฏิเสธ');
+r = await ow('GET', '/api/work/series');
+ok(r.data.series.filter((x) => x.doc_type === 'IV').length === 2 && r.data.series.some((x) => x.doc_type === 'PV'), 'ตั้งค่าเลขที่แสดงเอกสารขายของทุก บ.บัญชี');
+
 console.log('สรุป / ปฏิทิน / สิทธิ์');
 r = await ow('GET', '/api/sales/stats');
 ok(r.data.openIv.count === 2 && r.data.pvMonth === 1500000 && r.data.counts.RC === 0 && r.data.counts.IV === 2, 'สรุปยอดหน้าเอกสารขาย (ไม่นับเอกสารที่ยกเลิก)', r.data);
@@ -165,6 +172,8 @@ ok(r.data.events.some((e) => e.kind === 'billing' && e.href.includes(iv2.id)), '
 await su('PUT', `/api/admin/tenants/${tid}/modules`, { module: 'M7', enabled: false });
 r = await ow('GET', '/api/sales');
 ok(r.status === 403, 'ปิดโมดูล M7 แล้วเข้าไม่ได้');
+r = await ow('GET', '/api/work/series');
+ok(!r.data.series.some((x) => ['QT', 'IV', 'PV'].includes(x.doc_type)), 'ปิด M7 แล้วตั้งค่าเลขที่ไม่แสดงเอกสารขาย');
 await su('POST', `/api/admin/tenants/${tid}/cancel`);
 r = await su('POST', `/api/admin/tenants/${tid}/purge`, { confirm: `M7 ${st}` });
 ok(r.status === 200, 'ลบสำนักงานทดสอบ (รวมเอกสารขาย)', r.data);

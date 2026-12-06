@@ -119,7 +119,7 @@ export function DocView({ id, onClose, onChanged, onOpen, onEdit }: { id: string
   const acts = d && !d.voided && canWrite ? (
     <Space wrap>
       {d.type === 'QT' && d.status === 'ส่งแล้ว' && <><Button loading={busy === 'qa'} onClick={() => act('qa', () => api.post(`/sales/${id}/qt`, { status: 'อนุมัติแล้ว' }), 'บันทึกลูกค้าอนุมัติแล้ว')}>ลูกค้าอนุมัติ</Button><Button onClick={() => act('qr', () => api.post(`/sales/${id}/qt`, { status: 'ไม่อนุมัติ' }), 'บันทึกแล้ว')}>ไม่อนุมัติ</Button></>}
-      {d.type === 'QT' && ['ส่งแล้ว', 'อนุมัติแล้ว'].includes(d.status) && <Button type="primary" onClick={() => onEdit({ ...draftFrom(x!), id: '', type: 'IV', refs: [d.id], refNos: [d.doc_no], due_date: null, doc_date: meta!.today })}>สร้างใบแจ้งหนี้</Button>}
+      {d.type === 'QT' && ['ส่งแล้ว', 'อนุมัติแล้ว'].includes(d.status) && <Button type="primary" onClick={() => onEdit({ ...draftFrom(x!), id: '', type: 'IV', refs: [d.id], refNos: [d.doc_no], due_date: null, doc_date: meta!.today })}>สร้างใบแจ้งหนี้จากใบเสนอราคา</Button>}
       {d.type === 'IV' && !d.paid && <><Button type="primary" onClick={() => setPayOpen(true)}>รับชำระและออกใบเสร็จ</Button>
         <Button onClick={() => onEdit({ ...draftFrom(x!), id: '', type: 'BL', refs: [d.id], refNos: [d.doc_no], vat: false, due_date: d.due_date, doc_date: meta!.today, note: '', items: [{ d: `${d.doc_no} ${d.label ?? ''}`.trim(), q: 1, p: d.net, w: 0 }] })}>สร้างใบวางบิล</Button></>}
       {d.type === 'PV' && d.status === 'รออนุมัติ' && manager && <><Button type="primary" loading={busy === 'pa'} onClick={() => act('pa', () => api.post(`/sales/${id}/pv`, { action: 'approve' }), 'อนุมัติแล้ว')}>อนุมัติ</Button><Button danger onClick={() => act('pr', () => api.post(`/sales/${id}/pv`, { action: 'reject' }), 'ไม่อนุมัติ')}>ไม่อนุมัติ</Button></>}
@@ -220,7 +220,8 @@ export function DocForm({ draft, onClose, onSaved }: { draft: Draft | null; onCl
   const setItem = (i: number, p: Partial<SaleItem>) => set({ items: f.items.map((x, k) => (k === i ? { ...x, ...p } : x)) });
   const pv = f.type === 'PV', hasDue = ['QT', 'IV', 'BL'].includes(f.type);
   const tot = saleTotals(f.items.filter((i) => i.d.trim() || i.p), f.vat);
-  const cl = (clients.data?.clients ?? []);
+  const multiFirm = (meta?.firms.length ?? 0) > 1;
+  const cl = (clients.data?.clients ?? []).filter((c) => !multiFirm || c.firm_id === f.firm_id);
   const save = async () => {
     const items = f.items.filter((i) => i.d.trim() || i.p);
     if (!pv && !f.client_id) return message.warning('เลือกลูกค้า');
@@ -245,7 +246,7 @@ export function DocForm({ draft, onClose, onSaved }: { draft: Draft | null; onCl
       <Row gutter={[12, 10]}>
         {isNew && !f.refs.length && <Col xs={24} sm={8}>{lbl('ประเภทเอกสาร')}<Select value={f.type} onChange={(t) => set({ type: t, items: f.items.map((i) => ({ ...i, w: t === 'PV' ? i.w : i.w })) })} style={{ width: '100%' }}
           options={SALE_TYPES.filter((t) => t.id !== 'RC').map((t) => ({ value: t.id, label: t.name }))} aria-label="ประเภทเอกสาร" /></Col>}
-        <Col xs={24} sm={isNew && !f.refs.length ? 8 : 12}>{lbl('บ.บัญชีที่ออกเอกสาร')}<Select value={f.firm_id} disabled={!isNew} onChange={(v) => set({ firm_id: v })} style={{ width: '100%' }} options={meta?.firms.map((x) => ({ value: x.id, label: x.name }))} aria-label="บ.บัญชี" /></Col>
+        <Col xs={24} sm={isNew && !f.refs.length ? 8 : 12}>{lbl('บ.บัญชีที่ออกเอกสาร')}<Select value={f.firm_id} disabled={!isNew || f.refs.length > 0} onChange={(v) => set({ firm_id: v, client_id: (clients.data?.clients ?? []).find((c) => c.id === f.client_id)?.firm_id === v ? f.client_id : null })} style={{ width: '100%' }} options={meta?.firms.map((x) => ({ value: x.id, label: x.name }))} aria-label="บ.บัญชี" /></Col>
         <Col xs={24} sm={isNew && !f.refs.length ? 8 : 12}>{lbl('เลขที่')}<Input value={isNew ? nextNo || '(ออกให้ตอนบันทึก)' : f.doc_no} disabled style={{ fontFamily: 'monospace' }} aria-label="เลขที่" /></Col>
         {pv ? <>
           <Col xs={24} sm={8}>{lbl('ผู้รับเงิน')}<Input value={f.vendor} onChange={(e) => set({ vendor: e.target.value })} placeholder="ชื่อร้าน/บริษัท/บุคคล" aria-label="ผู้รับเงิน" /></Col>
@@ -253,7 +254,7 @@ export function DocForm({ draft, onClose, onSaved }: { draft: Draft | null; onCl
           <Col xs={24} sm={8}>{lbl('เกี่ยวกับลูกค้า (ถ้ามี)')}<Select allowClear showSearch optionFilterProp="label" value={f.client_id ?? undefined} onChange={(v) => set({ client_id: v ?? null })} style={{ width: '100%' }} placeholder="ไม่เกี่ยวกับลูกค้า" options={cl.map((c) => ({ value: c.id, label: `${c.prefix} ${c.name}` }))} /></Col>
         </> : (
           <Col xs={24} sm={12}>{lbl('ลูกค้า')}<Select showSearch optionFilterProp="label" disabled={f.refs.length > 0} value={f.client_id ?? undefined} placeholder="เลือกลูกค้า" style={{ width: '100%' }} aria-label="ลูกค้า"
-            onChange={(v) => { const c = cl.find((x) => x.id === v); set({ client_id: v, firm_id: isNew && c ? c.firm_id : f.firm_id }); }} options={cl.map((c) => ({ value: c.id, label: `${c.prefix} ${c.name}` }))} /></Col>
+            onChange={(v) => set({ client_id: v })} notFoundContent={multiFirm ? 'ไม่มีลูกค้าใน บ.บัญชีนี้' : undefined} options={cl.map((c) => ({ value: c.id, label: `${c.prefix} ${c.name}` }))} /></Col>
         )}
         <Col xs={12} sm={6}>{lbl('วันที่')}<ThDate value={dayjs(f.doc_date)} onChange={(v) => v && set({ doc_date: (v as Dayjs).format('YYYY-MM-DD') })} allowClear={false} style={{ width: '100%' }} /></Col>
         {hasDue && <Col xs={12} sm={6}>{lbl(f.type === 'QT' ? 'ยืนราคาถึง' : 'ครบกำหนดชำระ')}<ThDate value={dayjs(f.due_date ?? dayjs(f.doc_date).add(defaultDueDays(f.type), 'day').format('YYYY-MM-DD'))} onChange={(v) => set({ due_date: v ? (v as Dayjs).format('YYYY-MM-DD') : null })} allowClear={false} style={{ width: '100%' }} /></Col>}

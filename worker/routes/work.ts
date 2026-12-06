@@ -76,12 +76,15 @@ workRoutes.get('/meta', async (c) => {
 /* =============== M1 ตั้งค่า =============== */
 workRoutes.get('/series', requireModule('M1'), async (c) => {
   const db = c.env.DB, t = tid(c), today = todayTH();
-  const out = [];
-  for (const f of await firms.list(db, t))
-    for (const dt of DOC_TYPES) {
-      const s = await series.get(db, t, f.id, dt.id);
-      out.push({ ...s, firm_name: f.name, doc_name: dt.name, next: await series.peek(db, s, today) });
-    }
+  const mods = c.get('t').modules;
+  // แสดงเฉพาะเอกสารของโมดูลที่เปิดอยู่ · ดึงทุกชุดพร้อมกัน
+  const need: Record<string, boolean> = { DR: mods.M3, AN: mods.M9, MT: mods.M9, QT: mods.M7, BL: mods.M7, IV: mods.M7, RC: mods.M7, PV: mods.M7 };
+  const types = DOC_TYPES.filter((d) => need[d.id] !== false);
+  const fs = await firms.list(db, t);
+  const out = await Promise.all(fs.flatMap((f) => types.map(async (dt) => {
+    const s = await series.get(db, t, f.id, dt.id);
+    return { ...s, firm_name: f.name, doc_name: dt.name, next: await series.peek(db, s, today) };
+  })));
   return c.json({ series: out });
 });
 

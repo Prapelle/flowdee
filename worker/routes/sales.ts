@@ -172,6 +172,7 @@ async function validate(c: Context<TEnv>, b: Body, type: SaleType, firmId: strin
     cl = await mustClient(c, b.client_id!);
   }
   if (!(await firms.get(c.env.DB, tid(c), firmId))) fail(400, 'ไม่พบ บ.บัญชี');
+  if (cl && type !== 'PV' && cl.firm_id !== firmId) fail(400, 'ลูกค้ารายนี้อยู่คนละ บ.บัญชี กับเอกสาร');
   return { due, items, cl };
 }
 
