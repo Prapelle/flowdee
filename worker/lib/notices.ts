@@ -83,7 +83,7 @@ export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | 
           if (!x.due) continue;
           if (x.date && x.date > x.due)
             out.push({ key: `yl:${cl.id}:${fy}:${f.key}:${x.date}`, kind: 'overdue', type: 'form', title: `${f.name} ${x.date <= today ? 'ยื่นเกินกำหนด' : 'นัดยื่นเกินกำหนด'} มีค่าปรับ`, detail: `${clientName(cl)} · กำหนด ${thDate(x.due)}`, date: x.due, client_id: cl.id, owner_id: owner, href: '/yearly' });
-          else if (!x.date && days(x.due) <= 30)
+          else if (!x.date && days(x.due) <= 30 && days(x.due) >= -30) // เลยกำหนดนานแล้วไม่เตือนซ้ำ (เช่น ภ.ง.ด.51 ที่ยื่นไปก่อนเริ่มใช้ระบบ)
             out.push({ key: `yd:${cl.id}:${fy}:${f.key}`, kind: x.due < today ? 'overdue' : 'todo', type: 'form', title: `ยังไม่กำหนดวันยื่น ${f.name}`, detail: `${clientName(cl)} · กำหนด ${thDate(x.due)}`, date: x.due, client_id: cl.id, owner_id: owner, href: '/yearly' });
         }
       }

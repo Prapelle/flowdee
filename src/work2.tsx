@@ -537,9 +537,9 @@ export function Yearly() {
         <Tabs items={[
           { key: 'due', label: 'กำหนดยื่นและผลค่าปรับ', children: (
             <>
-              <Typography.Paragraph type="secondary">หจก. ไม่ต้องประชุมผู้ถือหุ้นและไม่ต้องยื่น บอจ.5 · บุคคลยื่นเฉพาะ ภ.ง.ด.90 · สบช.5 ยังไม่มีกฎกำหนดยื่นในระบบ</Typography.Paragraph>
+              <Typography.Paragraph type="secondary">บริษัท: ประกาศหนังสือพิมพ์ → ประชุมผู้ถือหุ้น → สบช.3 → ภ.ง.ด.51 → ภ.ง.ด.50 → ภ.ธ.40 · หจก. ไม่ต้องประกาศ/ประชุม · บุคคลยื่นเฉพาะ ภ.ง.ด.90 · ภ.ธ.40 นับเฉพาะรอบที่กรอกวันที่ (กิจการที่ไม่ต้องยื่นปล่อยว่าง)</Typography.Paragraph>
               {!data?.groups.length && !loading && <Typography.Paragraph type="warning">ยังไม่มีรอบปิดงบของปีนี้ กด "ตั้งวันที่รอบปิดงบ" เพื่อสร้าง</Typography.Paragraph>}
-              <Table rowKey={(r) => r.client.id} loading={loading} dataSource={rows} size="small" scroll={{ x: 1250 }} pagination={false} columns={[
+              <Table rowKey={(r) => r.client.id} loading={loading} dataSource={rows} size="small" scroll={{ x: 1400 }} pagination={false} columns={[
                 nameCol,
                 { title: 'รอบปิดงบ', key: 'g', width: 140, render: (_: unknown, r: any) => <Select size="small" style={{ width: 130 }} value={r.group_id ?? ''} disabled={!canWrite} onChange={(v) => setGroup(r, v || null)} options={groupOpts} status={!r.group_id && r.client.prefix !== 'บุคคล' ? 'warning' : undefined} aria-label="รอบปิดงบ" /> },
                 ...FORMS.map((f, i) => ({ title: f.name, key: f.key, width: 140, render: (_: unknown, r: any) => <FormCell f={r.forms[i]} today={today} /> })),
@@ -641,7 +641,12 @@ export function GroupsPanel({ fy }: { fy: number }) {
       <FormModal open={!!edit} title={edit?.id ? 'แก้ไขรอบปิดงบ' : `เพิ่มรอบปิดงบปี ${fy + 543}`} onCancel={() => setEdit(null)} onFinish={save}
         initialValues={edit?.id ? { name: edit.name, ...Object.fromEntries(keys.map((k) => [k, edit[k] ? dayjs(edit[k]) : null])) } : undefined}>
         <Form.Item name="name" label="ชื่อรอบ" rules={[{ required: true, message: 'ตั้งชื่อรอบ' }]}><Input placeholder="เช่น รอบ 1 (ประชุม 20 เม.ย.)" /></Form.Item>
-        <Row gutter={12}>{FORMS.map((f) => <Col span={12} key={f.key}><Form.Item name={f.key} label={f.name}><ThDate style={{ width: '100%' }} /></Form.Item></Col>)}</Row>
+        <Typography.Text strong>บริษัท</Typography.Text>
+        <Row gutter={12} style={{ marginTop: 8 }}>{FORMS.filter((f) => f.key !== 'pnd90').map((f, i) => (
+          <Col span={12} key={f.key}><Form.Item name={f.key} label={`${i + 1}. ${f.name}`} extra={f.key === 'pt40' ? 'เว้นว่างถ้ากิจการในรอบนี้ไม่ต้องยื่น' : undefined}><ThDate style={{ width: '100%' }} /></Form.Item></Col>
+        ))}</Row>
+        <Typography.Text strong>บุคคลธรรมดา</Typography.Text>
+        <Row gutter={12} style={{ marginTop: 8 }}><Col span={12}><Form.Item name="pnd90" label="ภ.ง.ด.90"><ThDate style={{ width: '100%' }} /></Form.Item></Col></Row>
       </FormModal>
     </Space>
   );

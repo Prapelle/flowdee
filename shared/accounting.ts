@@ -140,20 +140,24 @@ export function stepProgress(steps: Record<string, string>) {
   return { total, done, pct: total ? Math.round((done / total) * 100) : 0 };
 }
 
+/** แบบที่ติดตามในรอบปิดงบ เรียงตามลำดับงานของบริษัท (ภ.ง.ด.90 ใช้กับบุคคลเท่านั้น) */
 export const FORMS = [
+  { key: 'ad', name: 'ประกาศหนังสือพิมพ์' },
   { key: 'meet', name: 'ประชุมผู้ถือหุ้น' },
-  { key: 'boj5', name: 'บอจ.5' },
   { key: 'sbc3', name: 'สบช.3' },
-  { key: 'sbc5', name: 'สบช.5' },
+  { key: 'pnd51', name: 'ภ.ง.ด.51' },
   { key: 'pnd50', name: 'ภ.ง.ด.50' },
+  { key: 'pt40', name: 'ภ.ธ.40' },
   { key: 'pnd90', name: 'ภ.ง.ด.90' },
 ] as const;
 export type FormKey = (typeof FORMS)[number]['key'];
+/** แบบที่ยื่นเฉพาะกิจการที่มี (ไม่กรอกวันที่ = ไม่ต้องยื่น ไม่นับว่าค้าง) */
+export const OPTIONAL_FORMS: readonly FormKey[] = ['pt40'];
 
 export function formApplies(prefix: string, k: FormKey) {
   if (prefix === 'บุคคล') return k === 'pnd90';
-  if (prefix === 'หจก.') return k === 'sbc3' || k === 'sbc5' || k === 'pnd50';
-  if (prefix === 'อื่นๆ') return k === 'pnd50';
+  if (prefix === 'หจก.') return k === 'sbc3' || k === 'pnd51' || k === 'pnd50' || k === 'pt40';
+  if (prefix === 'อื่นๆ') return k === 'pnd51' || k === 'pnd50';
   return k !== 'pnd90';
 }
 
@@ -198,21 +202,23 @@ export function missingMessage(c: { prefix: string; name: string }, items: { ite
 
 /**
  * กำหนดยื่นตามกฎหมาย (นับจากวันสิ้นงวด)
- * ประชุมผู้ถือหุ้น 4 เดือน · บอจ.5 14 วันหลังประชุม · สบช.3 บจก. 30 วันหลังประชุม (ไม่เกิน 5 เดือน), อื่นๆ 5 เดือน
- * ภ.ง.ด.50 150 วัน · ภ.ง.ด.90 31 มี.ค. ปีถัดไป · สบช.5 ยังไม่ตั้งกฎ
+ * ประชุมผู้ถือหุ้น 4 เดือน · ประกาศหนังสือพิมพ์ 7 วันก่อนประชุม · สบช.3 บจก. 30 วันหลังประชุม (ไม่เกิน 5 เดือน), อื่นๆ 5 เดือน
+ * ภ.ง.ด.51 (ครึ่งปีของงวดนี้) 2 เดือนหลังครบ 6 เดือนแรก = สิ้นงวด − 4 เดือน · ภ.ง.ด.50 150 วัน
+ * ภ.ธ.40 วันที่ 15 ของเดือนถัดจากสิ้นงวด · ภ.ง.ด.90 31 มี.ค. ปีถัดไป
  */
 export function formDue(prefix: string, k: FormKey, end: string, meetDate: string | null): string | null {
   const meetDue = addM(end, 4);
   if (k === 'meet') return meetDue;
-  if (k === 'boj5') return addD(meetDate || meetDue, 14);
+  if (k === 'ad') return addD(meetDate && meetDate < meetDue ? meetDate : meetDue, -7);
   if (k === 'sbc3') {
-    // บจก. ที่มีวันประชุม: 30 วันหลังประชุม แต่ไม่เกิน 5 เดือนหลังปิดงวด · อื่นๆ 5 เดือน (ตาม mockup)
     const max = addM(end, 5);
     if (prefix !== 'บจก.' || !meetDate) return max;
     const byMeet = addD(meetDate, 30);
     return byMeet < max ? byMeet : max;
   }
+  if (k === 'pnd51') return addM(end, -4);
   if (k === 'pnd50') return addD(end, 150);
+  if (k === 'pt40') return addD(end, 15);
   if (k === 'pnd90') return `${Number(end.slice(0, 4)) + 1}-03-31`;
   return null;
 }
@@ -221,6 +227,7 @@ export interface FormInfo { key: FormKey; date: string | null; due: string | nul
 export function formInfo(prefix: string, k: FormKey, end: string, group: Partial<Record<FormKey, string | null>> | null, today: string): FormInfo {
   if (!formApplies(prefix, k)) return { key: k, date: null, due: null, state: 'na' };
   const date = group?.[k] || null;
+  if (!date && OPTIONAL_FORMS.includes(k)) return { key: k, date, due: null, state: 'na' };
   const due = formDue(prefix, k, end, group?.meet || null);
   if (!date) return { key: k, date, due, state: 'open' };
   const late = !!due && date > due;

@@ -154,7 +154,7 @@ workRoutes.put('/incentive', requireModule('M5'), requireRole('owner'), async (c
   return c.json({ ok: true, rates });
 });
 
-const GROUP_KEYS = ['meet', 'boj5', 'sbc3', 'sbc5', 'pnd50', 'pnd90'] as const;
+const GROUP_KEYS = ['ad', 'meet', 'sbc3', 'pnd51', 'pnd50', 'pt40', 'pnd90'] as const;
 function groupBody(b: Record<string, unknown>): Partial<GroupRow> {
   const name = str(b.name, 60);
   if (!name) fail(400, 'ตั้งชื่อรอบ');

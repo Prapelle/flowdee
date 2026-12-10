@@ -52,15 +52,15 @@ export const auditors = {
 };
 
 /* ---------------- รอบปิดงบ ---------------- */
-export interface GroupRow { id: string; tenant_id: string; fiscal_year: number; name: string; meet: string | null; boj5: string | null; sbc3: string | null; sbc5: string | null; pnd50: string | null; pnd90: string | null; sort: number }
-const GROUP_DATES = ['meet', 'boj5', 'sbc3', 'sbc5', 'pnd50', 'pnd90'] as const;
+export interface GroupRow { id: string; tenant_id: string; fiscal_year: number; name: string; ad: string | null; meet: string | null; boj5: string | null; sbc3: string | null; sbc5: string | null; pnd51: string | null; pnd50: string | null; pt40: string | null; pnd90: string | null; sort: number }
+const GROUP_DATES = ['ad', 'meet', 'sbc3', 'pnd51', 'pnd50', 'pt40', 'pnd90'] as const;
 export const groups = {
   list: (db: DB, tenantId: string, fy: number) => all<GroupRow>(db, 'SELECT * FROM close_groups WHERE tenant_id = ? AND fiscal_year = ? ORDER BY sort, created_at', tenantId, fy),
   get: (db: DB, tenantId: string, id: string) => one<GroupRow>(db, 'SELECT * FROM close_groups WHERE id = ? AND tenant_id = ?', id, tenantId),
   async create(db: DB, tenantId: string, fy: number, g: Partial<GroupRow>) {
     const id = newId('g_');
     const sort = (await one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM close_groups WHERE tenant_id = ? AND fiscal_year = ?', tenantId, fy))?.n ?? 0;
-    await run(db, 'INSERT INTO close_groups (id, tenant_id, fiscal_year, name, meet, boj5, sbc3, sbc5, pnd50, pnd90, sort, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    await run(db, `INSERT INTO close_groups (id, tenant_id, fiscal_year, name, ${GROUP_DATES.join(', ')}, sort, created_at) VALUES (?,?,?,?,${GROUP_DATES.map(() => '?').join(',')},?,?)`,
       id, tenantId, fy, g.name, ...GROUP_DATES.map((k) => g[k] ?? null), sort + 1, nowIso());
     return id;
   },
