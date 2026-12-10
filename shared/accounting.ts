@@ -45,6 +45,18 @@ export const CHECKLIST: [string, string[]][] = [
 /** Checklist ขอเอกสารรายเดือน: ชุดมาตรฐาน = ทุกรายการใน CHECKLIST ยกเว้น ภ.พ.30 (สนง.ทำให้) */
 export const DOCREQ_DEFAULT = CHECKLIST.flatMap(([, items]) => items).filter((i) => !i.startsWith('ภ.พ.30'));
 export const DOCREQ_DAY = 5;
+/** เอกสารที่ขอปีละครั้ง (ลูกค้ารายปี / ปิดงบ) */
+export const YEARLY_CHECKLIST: [string, string[]][] = [
+  ['ธนาคาร', ['Bank Statement ทั้งปี (ทุกบัญชี)', 'หนังสือยืนยันยอดเงินฝาก ณ วันสิ้นงวด']],
+  ['ลูกหนี้ / เจ้าหนี้', ['รายละเอียดลูกหนี้คงค้าง ณ วันสิ้นงวด', 'รายละเอียดเจ้าหนี้คงค้าง ณ วันสิ้นงวด']],
+  ['สินค้า / ทรัพย์สิน', ['รายงานสินค้าคงเหลือ ณ วันสิ้นงวด', 'เอกสารซื้อ-ขายทรัพย์สินระหว่างปี']],
+  ['สัญญา', ['สัญญาเงินกู้และตารางผ่อนชำระ', 'สัญญาเช่า / เช่าซื้อ', 'กรมธรรม์ประกันภัย']],
+  ['รายได้ / ค่าใช้จ่าย', ['ใบกำกับภาษีซื้อ-ขายทั้งปีที่ยังไม่ได้ส่ง', 'ใบเสร็จค่าใช้จ่ายทั้งปีที่ยังไม่ได้ส่ง', 'สรุปเงินเดือนทั้งปี']],
+  ['เอกสารบริษัท', ['หนังสือรับรองบริษัทฉบับล่าสุด', 'บอจ.5 รายชื่อผู้ถือหุ้นฉบับล่าสุด']],
+];
+export const DOCREQ_YEARLY_DEFAULT = YEARLY_CHECKLIST.flatMap(([, items]) => items);
+/** เดือน (1–12) ที่ขอเอกสารรายปี: ตั้งเองได้ ไม่ตั้ง = เดือนสิ้นรอบบัญชี */
+export const reqMonthOf = (cl: { req_month?: number | null; fy_end?: string | null }) => cl.req_month || Number((cl.fy_end || '12-31').slice(0, 2));
 /** วันที่ลูกค้าต้องส่งเอกสารของงวด (เดือนถัดไป วันที่ day) */
 export function docreqDeadline(period: string, day: number) {
   const [y, m] = period.split('-').map(Number);
@@ -53,18 +65,18 @@ export function docreqDeadline(period: string, day: number) {
   return `${ny}-${String(nm).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`;
 }
 /** ข้อความขอเอกสาร (จัดกลุ่มตามหมวดใน CHECKLIST) */
-export function docreqMessage(client: { prefix: string; name: string }, period: string, pending: string[], received: number, deadline: string) {
-  const L: string[] = [`ขออนุญาตขอเอกสารประจำเดือน ${periodLabel(period)} ค่ะ`, clientName(client), ''];
+export function docreqMessage(client: { prefix: string; name: string }, period: string, pending: string[], received: number, deadline: string, yearly = false) {
+  const L: string[] = [yearly ? `ขออนุญาตขอเอกสารประจำปีสำหรับปิดงบ (รอบขอเดือน ${periodLabel(period)}) ค่ะ` : `ขออนุญาตขอเอกสารประจำเดือน ${periodLabel(period)} ค่ะ`, clientName(client), ''];
   if (received) L.push(`ได้รับแล้ว ${received} รายการ ยังขาดเอกสารดังนี้`, '');
   const known = new Set<string>();
-  for (const [cat, items] of CHECKLIST) {
-    const mine = items.filter((i) => pending.includes(i));
+  for (const [cat, items] of [...(yearly ? YEARLY_CHECKLIST : CHECKLIST), ...(yearly ? CHECKLIST : YEARLY_CHECKLIST)]) {
+    const mine = items.filter((i) => pending.includes(i) && !known.has(i));
     mine.forEach((i) => known.add(i));
     if (mine.length) L.push(cat, ...mine.map((i) => `☐ ${i}`), '');
   }
   const other = pending.filter((i) => !known.has(i));
   if (other.length) L.push('อื่นๆ', ...other.map((i) => `☐ ${i}`), '');
-  L.push(`รบกวนส่งภายในวันที่ ${thDate(deadline)} นะคะ`, 'ถ้าเดือนนี้ไม่มีรายการไหน แจ้งได้เลยค่ะ ขอบคุณค่ะ');
+  L.push(`รบกวนส่งภายในวันที่ ${thDate(deadline)} นะคะ`, yearly ? 'ถ้ารายการไหนไม่มี แจ้งได้เลยค่ะ ขอบคุณค่ะ' : 'ถ้าเดือนนี้ไม่มีรายการไหน แจ้งได้เลยค่ะ ขอบคุณค่ะ');
   return L.join('\n');
 }
 export const DELIVERY_METHODS = ['ลูกค้านำมาส่ง', 'สนง.ไปรับ', 'ไปรษณีย์', 'ส่งไฟล์ออนไลน์', 'อื่นๆ'];

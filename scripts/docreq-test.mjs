@@ -70,6 +70,38 @@ ok(r.data.rows.find((x) => x.client.id === c1).m.docs === 'ได้รับบ
 r = await sc('PUT', `/api/work/docreq/${c1}/${P}`, { item: 'x', state: 'มั่ว' });
 ok(r.status === 400, 'สถานะไม่ถูกต้อง ถูกปฏิเสธ');
 
+console.log('ลูกค้ารายปี');
+const pm = Number(P.slice(5, 7)), other = pm === 12 ? 1 : pm + 1;
+const c3 = (await ow('POST', '/api/work/clients', { prefix: 'บจก.', name: 'รายปี', firm_id: firm, owner_id: staffId, fy_end: '12-31' })).data.id;
+r = await sc('PUT', `/api/work/docreq/client/${c3}`, { cycle: 'yearly', month: 13 });
+ok(r.status === 400, 'เดือนที่ขอไม่ถูกต้อง ถูกปฏิเสธ');
+r = await sc('PUT', `/api/work/docreq/client/${c3}`, { cycle: 'yearly', month: other });
+ok(r.status === 200, 'ตั้งลูกค้าเป็น "ขอปีละครั้ง" (เดือนอื่น)');
+r = await ow('GET', `/api/work/docreq?period=${P}`);
+ok(!r.data.rows.some((x) => x.client_id === c3) && r.data.yearlyOff === 1, 'เดือนที่ไม่ได้ขอ: ไม่ขึ้นในรายการ ไม่นับว่าค้าง', r.data.yearlyOff);
+r = await sc('GET', '/api/work/notifications');
+ok(!r.data.items.some((n) => n.type === 'docreq' && n.client_id === c3), 'เดือนที่ไม่ได้ขอ: ไม่มีแจ้งเตือน');
+await sc('POST', '/api/work/receipts', { client_id: c3, doc_date: today, direction: 'in', period: P, items: [{ category: 'Bank Statement', item: 'ใบแจ้งยอดธนาคาร', kind: 'ต้นฉบับ', qty: 1 }] });
+r = await ow('GET', `/api/work/monthly?period=${P}`);
+ok((r.data.rows.find((x) => x.client.id === c3)?.m.docs ?? 'รอเอกสาร') === 'รอเอกสาร', 'ใบรับเดือนที่ไม่ได้ขอ ไม่เปลี่ยนช่องเอกสารรายเดือน');
+r = await sc('PUT', `/api/work/docreq/client/${c3}`, { month: pm });
+r = await ow('GET', `/api/work/docreq?period=${P}`);
+let y3 = r.data.rows.find((x) => x.client_id === c3);
+ok(y3 && y3.cycle === 'yearly' && y3.required.length === 14 && y3.required.includes('Bank Statement ทั้งปี (ทุกบัญชี)'), 'เดือนที่ขอ: ขึ้นในรายการ ใช้ชุดรายปี 14 รายการ', y3);
+r = await sc('GET', '/api/work/notifications');
+ok(r.data.items.some((n) => n.type === 'docreq' && n.client_id === c3 && n.title.includes('ประจำปี')), 'เดือนที่ขอ: มีแจ้งเตือนเอกสารประจำปี', r.data.items.filter((n) => n.client_id === c3).map((n) => n.title));
+r = await ow('PUT', '/api/work/docreq/settings', { day: 28, ydefaults: ['Bank Statement ทั้งปี (ทุกบัญชี)', 'รายงานสินค้าคงเหลือ ณ วันสิ้นงวด'] });
+r = await ow('GET', `/api/work/docreq?period=${P}`);
+y3 = r.data.rows.find((x) => x.client_id === c3);
+ok(y3.required.length === 2 && r.data.settings.defaults.length === 4, 'ตั้งชุดรายปีมาตรฐาน โดยชุดรายเดือนไม่เปลี่ยน', r.data.settings);
+r = await sc('PUT', `/api/work/docreq/client/${c3}`, { yitems: ['สัญญาเช่า / เช่าซื้อ'] });
+r = await sc('GET', `/api/work/docreq/client/${c3}`);
+ok(r.data.cycle === 'yearly' && r.data.month === pm && r.data.yearly.custom && r.data.yearly.items[0] === 'สัญญาเช่า / เช่าซื้อ' && r.data.row?.required.length === 1 && r.data.period === P, 'ตั้งรายการรายปีเฉพาะราย + การ์ด Profile เห็นรอบล่าสุด', r.data);
+r = await sc('PUT', `/api/work/docreq/client/${c3}`, { cycle: 'monthly' });
+r = await ow('GET', `/api/work/docreq?period=${P}`);
+y3 = r.data.rows.find((x) => x.client_id === c3);
+ok(y3.cycle === 'monthly' && y3.required.length === 4, 'เปลี่ยนกลับเป็นรายเดือน ใช้ชุดรายเดือน');
+
 console.log('ข้อความ / ปฏิทิน / โมดูล');
 r = await ow('GET', `/api/work/calendar?month=${r.data ? (await ow('GET', `/api/work/docreq?period=${P}`)).data.deadline.slice(0, 7) : ''}`);
 ok(r.data.events.some((e) => e.kind === 'docreq' && e.client_id === c2), 'ปฏิทินมีกำหนดส่งเอกสาร');

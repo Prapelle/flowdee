@@ -68,6 +68,23 @@ await m.goto(BASE + '/login'); await m.getByLabel('อีเมล').fill(email)
 await m.goto(BASE + '/intake?tab=docreq'); await m.waitForTimeout(1200);
 ok(await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 1, 'มือถือไม่ล้นจอ');
 await m.screenshot({ path: `${OUT}/dr-mobile.png` });
+// ตั้งลูกค้าเป็นรายปีจาก Profile
+await p.goto(BASE + `/clients/${ids[2]}?tab=intake`);
+await p.getByRole('tab', { name: /รับ-ส่งเอกสาร/ }).click();
+await p.getByRole('button', { name: 'ตั้งค่าการขอเอกสาร' }).click();
+const cm = p.locator('.ant-modal:visible');
+await cm.getByText('ขอปีละครั้ง').click();
+await cm.locator('.ant-select', { has: p.getByRole('combobox', { name: 'เดือนที่ขอเอกสาร' }) }).click();
+const nextM = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'][Number(P.slice(5, 7)) % 12];
+await p.keyboard.type(nextM); await p.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: new RegExp(`^${nextM}$`) }).click();
+ok(await cm.getByRole('tab', { name: /เอกสารรายปี \(ใช้อยู่\)/ }).count() === 1, 'เลือกขอปีละครั้ง → แท็บเอกสารรายปีเป็นชุดที่ใช้');
+await p.screenshot({ path: `${OUT}/dr-cycle.png` });
+await cm.getByRole('button', { name: 'บันทึก' }).click();
+await p.getByText(`เอกสารที่ขอปีละครั้ง · เดือน${nextM}`).waitFor();
+ok(true, 'การ์ด Profile แสดง "ขอปีละครั้ง" และเดือนที่ขอ');
+await p.goto(BASE + '/intake?tab=docreq');
+await p.getByText(/ลูกค้ารายปี 1 รายไม่ต้องขอในงวดนี้/).waitFor();
+ok(await p.getByRole('row', { name: /บุรีรัมย์ฟู้ดส์/ }).count() === 0, 'ลูกค้ารายปีไม่ขึ้นในงวดที่ไม่ได้ขอ');
 ok(errors.length === 0, 'ไม่มี error ในหน้าเว็บ', errors);
 await b.close();
 await su('POST', `/api/admin/tenants/${t.id}/cancel`);

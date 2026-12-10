@@ -97,8 +97,8 @@ export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | 
       if (!r.pending.length) continue;
       const m = (monRows ?? []).find((x) => x.client_id === r.client_id);
       if (m && (m.docs === 'ไม่มีรายการ' || M_DONE.includes(m.status))) continue;
-      if (today > deadline) out.push({ key: `dq:${r.client_id}:${period}`, kind: 'overdue', type: 'docreq', title: `เอกสาร ${pl} ยังขาด ${r.pending.length} รายการ`, detail: r.name, date: deadline, client_id: r.client_id, owner_id: r.owner_id, href: '/intake?tab=docreq' });
-      else if (!r.requested) out.push({ key: `dr:${r.client_id}:${period}`, kind: 'todo', type: 'docreq', title: `ส่งข้อความขอเอกสาร ${pl}`, detail: r.name, date: deadline, client_id: r.client_id, owner_id: r.owner_id, href: '/intake?tab=docreq' });
+      if (today > deadline) out.push({ key: `dq:${r.client_id}:${period}`, kind: 'overdue', type: 'docreq', title: `${r.cycle === 'yearly' ? `เอกสารประจำปี (รอบ ${pl})` : `เอกสาร ${pl}`} ยังขาด ${r.pending.length} รายการ`, detail: r.name, date: deadline, client_id: r.client_id, owner_id: r.owner_id, href: '/intake?tab=docreq' });
+      else if (!r.requested) out.push({ key: `dr:${r.client_id}:${period}`, kind: 'todo', type: 'docreq', title: r.cycle === 'yearly' ? `ส่งข้อความขอเอกสารประจำปี (รอบ ${pl})` : `ส่งข้อความขอเอกสาร ${pl}`, detail: r.name, date: deadline, client_id: r.client_id, owner_id: r.owner_id, href: '/intake?tab=docreq' });
     }
   }
   if (t.modules.M7) {
