@@ -13,7 +13,16 @@ const t = (await su('POST', '/api/admin/tenants', { name: 'ทดสอบรา
 const ow = client(); await ow('POST', '/api/auth/login', { email: oEmail, password: t.tempPassword }); await ow('POST', '/api/auth/change-password', { current: t.tempPassword, password: 'Owner12345' });
 const meta = (await ow('GET', '/api/work/meta')).data;
 const f = meta.firms[0].id;
-for (const [n, fy] of [['ปกติหนึ่ง', '12-31'], ['ปกติสอง', '12-31'], ['ปกติสาม', '12-31'], ['สิ้นมีนา', '03-31'], ['สิ้นกันยา', '09-30']]) await ow('POST', '/api/work/clients', { prefix: 'บจก.', name: n, firm_id: f, fy_end: fy });
+const u2 = (await ow('POST', '/api/app/users', { email: `uc2s${st}@t.co`, name: 'แฟร์', role: 'staff' })).data.id;
+const me = meta.users[0].id;
+const aud = (await ow('POST', '/api/work/auditors', { name: 'นายสอบ หนึ่ง' })).data.id;
+const g = (await ow('POST', '/api/work/groups', { fiscal_year: meta.defaultFy, name: 'รอบ เม.ย.' })).data.id;
+const ids = {};
+for (const [n, fy, px, own, bk, au] of [['ปกติหนึ่ง', '12-31', 'บจก.', me, u2, aud], ['ปกติสอง', '12-31', 'หจก.', u2, u2, null], ['ปกติสาม', '12-31', 'บุคคล', me, null, null], ['สิ้นมีนา', '03-31', 'บจก.', u2, me, aud], ['สิ้นกันยา', '09-30', 'อื่นๆ', me, null, null]])
+  ids[n] = (await ow('POST', '/api/work/clients', { prefix: px, name: n, firm_id: f, fy_end: fy, owner_id: own, bookkeeper_id: bk, auditor_id: au })).data.id;
+await ow('PUT', `/api/work/yearly/${ids['ปกติหนึ่ง']}/${meta.defaultFy}`, { group_id: g });
+let r0 = await ow('POST', '/api/work/clients', { prefix: 'บจก.', name: 'ผิด', firm_id: f, bookkeeper_id: 'u_xxx' });
+ok(r0.status === 400, 'API ปฏิเสธผู้ทำบัญชีที่ไม่ใช่คนในสำนักงาน');
 // API: period param
 const prev = (() => { const [y, m] = meta.defaultPeriod.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; })();
 let r = await ow('GET', `/api/work/clients?period=${prev}`);
@@ -36,8 +45,24 @@ ok(await p.locator('tbody tr.ant-table-row').count() === 2 && await p.getByRole(
 await p.getByRole('button', { name: 'บริษัทรวม 5 ราย' }).click();
 ok(await p.locator('tbody tr.ant-table-row').count() === 5, 'กดบริษัทรวม → กลับมา 5 ราย');
 await p.locator('.ant-select', { has: p.getByRole('combobox', { name: 'รอบเดือนภาษี' }) }).click();
+const rows = () => p.locator('tbody tr.ant-table-row').count();
+const pick = async (label, opt) => { await p.locator('.ant-select', { has: p.getByRole('combobox', { name: label }) }).click(); await p.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: opt }).first().click(); await p.waitForTimeout(200); };
+ok(await p.getByRole('columnheader', { name: 'ผู้ทำบัญชี' }).count() === 1 && await p.getByRole('row', { name: /ปกติหนึ่ง/ }).getByText('แฟร์').count() === 1, 'คอลัมน์ผู้ทำบัญชีหลังผู้สอบ');
+await pick('ประเภท', 'หจก.'); ok(await rows() === 1, 'กรองประเภท หจก. → 1 ราย');
+await p.getByRole('button', { name: 'ล้างตัวกรอง' }).click(); await p.waitForTimeout(200);
+await pick('ผู้สอบ', 'นายสอบ หนึ่ง'); ok(await rows() === 2 && await p.getByRole('button', { name: 'บริษัทรวม 2 ราย' }).count() === 1, 'กรองผู้สอบ → 2 ราย (การ์ดสรุปเปลี่ยนตาม)');
+await p.getByRole('button', { name: 'ล้างตัวกรอง' }).click(); await p.waitForTimeout(200);
+await pick('ผู้ปฏิบัติงาน', 'แฟร์'); ok(await rows() === 2, 'กรองผู้ปฏิบัติงาน → 2 ราย');
+await p.getByRole('button', { name: 'ล้างตัวกรอง' }).click(); await p.waitForTimeout(200);
+await pick('ผู้ทำบัญชี', 'แฟร์'); ok(await rows() === 2, 'กรองผู้ทำบัญชี → 2 ราย');
+await pick('ผู้ทำบัญชี', 'ยังไม่ระบุ'); ok(await rows() === 2, 'กรองผู้ทำบัญชี ยังไม่ระบุ → 2 ราย');
+await p.getByRole('button', { name: 'ล้างตัวกรอง' }).click(); await p.waitForTimeout(200);
+await pick('รอบปิดงบ', 'รอบ เม.ย.'); ok(await rows() === 1, 'กรองรอบปิดงบ → 1 ราย');
+await p.screenshot({ path: `${OUT}/clients-filters.png` });
+await p.getByRole('button', { name: 'ล้างตัวกรอง' }).click(); await p.waitForTimeout(200);
 const lbl = (pp) => { const M = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม']; return `${M[Number(pp.slice(5)) - 1]} ${Number(pp.slice(0, 4)) + 543}`; };
-await p.locator('.ant-select-item-option', { hasText: `เดือนภาษี ${lbl(prev)}` }).click();
+await p.locator('.ant-select', { has: p.getByRole('combobox', { name: 'รอบเดือนภาษี' }) }).click();
+await p.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: `เดือนภาษี ${lbl(prev)}` }).click();
 await p.getByRole('columnheader', { name: `ภาษี ${lbl(prev)}` }).waitFor();
 ok(true, 'dropdown เปลี่ยนรอบเดือนภาษี → คอลัมน์สถานะเปลี่ยนตาม');
 const m = await b.newPage({ viewport: { width: 390, height: 844 } });

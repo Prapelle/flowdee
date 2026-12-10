@@ -77,11 +77,11 @@ export const groups = {
 /* ---------------- บริษัทลูกค้า ---------------- */
 export interface ClientRow {
   id: string; tenant_id: string; firm_id: string; prefix: string; name: string; tax_id: string | null; branch: string | null;
-  owner_id: string | null; reviewer_id: string | null; req_docs: string | null; auditor_id: string | null; fee: number; wht3: number; pay_by: string; fy_end: string;
+  owner_id: string | null; reviewer_id: string | null; req_docs: string | null; auditor_id: string | null; bookkeeper_id: string | null; fee: number; wht3: number; pay_by: string; fy_end: string;
   contact_name: string | null; contact_phone: string | null; contact_email: string | null; line_group: string | null; address: string | null; note: string | null;
   active: number; created_at: string; updated_at: string;
 }
-export const CLIENT_FIELDS = ['firm_id', 'prefix', 'name', 'tax_id', 'branch', 'owner_id', 'reviewer_id', 'auditor_id', 'fee', 'wht3', 'pay_by', 'fy_end', 'contact_name', 'contact_phone', 'contact_email', 'line_group', 'address', 'note', 'active'] as const;
+export const CLIENT_FIELDS = ['firm_id', 'prefix', 'name', 'tax_id', 'branch', 'owner_id', 'reviewer_id', 'auditor_id', 'bookkeeper_id', 'fee', 'wht3', 'pay_by', 'fy_end', 'contact_name', 'contact_phone', 'contact_email', 'line_group', 'address', 'note', 'active'] as const;
 export const clients = {
   list: (db: DB, tenantId: string, includeInactive = false, firmId: string | null = null) =>
     firmId

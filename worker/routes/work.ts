@@ -223,6 +223,11 @@ async function clientBody(c: Context<TEnv>, b: Record<string, unknown>, partial:
     const ok = !o.reviewer_id || (lookups ? lookups.userIds.has(o.reviewer_id) : (await users.byId(db, o.reviewer_id))?.tenant_id === t);
     if (!ok) fail(400, 'ผู้ตรวจงานไม่ถูกต้อง');
   }
+  if (has('bookkeeper_id')) {
+    o.bookkeeper_id = optStr(b.bookkeeper_id, 60);
+    const ok = !o.bookkeeper_id || (lookups ? lookups.userIds.has(o.bookkeeper_id) : (await users.byId(db, o.bookkeeper_id))?.tenant_id === t);
+    if (!ok) fail(400, 'ผู้ทำบัญชีไม่ถูกต้อง');
+  }
   if (has('auditor_id')) {
     o.auditor_id = optStr(b.auditor_id, 60);
     const ok = !o.auditor_id || (lookups ? lookups.auditorIds.has(o.auditor_id) : (await auditors.list(db, t)).some((a) => a.id === o.auditor_id));

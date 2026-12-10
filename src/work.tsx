@@ -226,7 +226,7 @@ export function Dashboard() {
 /* ====================== รายชื่อลูกค้า ====================== */
 const fyEndLabel = (v: string | null | undefined) => { const x = v || '12-31'; return `${Number(x.slice(3, 5))} ${MONTH_SHORT[Number(x.slice(0, 2)) - 1]}`; };
 export interface ClientRow {
-  id: string; firm_id: string; prefix: string; name: string; tax_id: string | null; branch: string | null; owner_id: string | null; reviewer_id: string | null; auditor_id: string | null;
+  id: string; firm_id: string; prefix: string; name: string; tax_id: string | null; branch: string | null; owner_id: string | null; reviewer_id: string | null; auditor_id: string | null; bookkeeper_id: string | null;
   fee: number; wht3: number; pay_by: string; fy_end: string; contact_name: string | null; contact_phone: string | null; contact_email: string | null;
   line_group: string | null; address: string | null; note: string | null; active: number; missing?: number;
   group?: { id: string; name: string } | null; monthly_status?: string; year?: { started: boolean; pct: number; done: boolean };
@@ -273,7 +273,7 @@ export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: C
     setSaving(true);
     try {
       const { group_id, ...rest } = v;
-      const body = { ...rest, owner_id: v.owner_id ?? null, reviewer_id: v.reviewer_id ?? null, auditor_id: v.auditor_id ?? null, fee: toSatang(v.fee), fy_end: v.fy_end ? v.fy_end.format('MM-DD') : '12-31' };
+      const body = { ...rest, owner_id: v.owner_id ?? null, reviewer_id: v.reviewer_id ?? null, auditor_id: v.auditor_id ?? null, bookkeeper_id: v.bookkeeper_id ?? null, fee: toSatang(v.fee), fy_end: v.fy_end ? v.fy_end.format('MM-DD') : '12-31' };
       let id = initial?.id;
       if (id) await api.patch(`/work/clients/${id}`, body);
       else id = (await api.post('/work/clients', body)).id as string;
@@ -299,6 +299,7 @@ export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: C
         <Col xs={12} md={5}><Form.Item name="owner_id" label="ผู้รับผิดชอบ (ผู้ทำ)"><Select {...sel} allowClear options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
         <Col xs={12} md={5}><Form.Item name="reviewer_id" label="ผู้ตรวจงาน" tooltip="ตรวจงานภาษีก่อนยื่น ถ้าไม่เลือก ผู้ดูแลสำนักงานเป็นผู้ตรวจ"><Select {...sel} allowClear placeholder="ผู้ดูแลสำนักงาน" options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
         <Col xs={12} md={5}><Form.Item name="auditor_id" label="ผู้สอบบัญชี"><Select {...sel} allowClear placeholder="พิมพ์เพื่อค้นผู้สอบบัญชี" notFoundContent="ไม่พบผู้สอบ (เพิ่มได้ที่ ตั้งค่างานบัญชี → ผู้สอบบัญชี)" options={meta?.auditors.filter((a) => a.active || a.id === initial?.auditor_id).map((a) => ({ value: a.id, label: a.name }))} /></Form.Item></Col>
+        <Col xs={12} md={4}><Form.Item name="bookkeeper_id" label="ผู้ทำบัญชี"><Select {...sel} allowClear placeholder="เลือกผู้ทำบัญชี" options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
         <Col xs={12} md={5}><Form.Item name="group_id" label={fy ? `รอบปิดงบ (งบปี ${fy + 543})` : 'รอบปิดงบ'}><Select {...sel} options={[{ value: '', label: 'ยังไม่เลือก' }, ...(groups.data?.groups ?? []).map((g) => ({ value: g.id, label: g.name }))]} /></Form.Item></Col>
         <Col xs={12} md={5}><Form.Item name="fee" label="ค่าบริการทำบัญชี/เดือน (บาท)"><InputNumber min={0} step={100} style={{ width: '100%' }} /></Form.Item></Col>
         <Col xs={12} md={5}><Form.Item name="wht3" label="ลูกค้าหัก ณ ที่จ่าย 3%" valuePropName="checked"><Switch checkedChildren="หัก" unCheckedChildren="ไม่หัก" /></Form.Item></Col>
@@ -396,6 +397,10 @@ export function Clients() {
   const { data, loading, reload } = useLoad<{ clients: ClientRow[]; limit: number; period: string; defaultPeriod: string; fy: number }>(useFirmPath(`/work/clients${qs ? '?' + qs : ''}`));
   const [q, setQ] = useState('');
   const [owner, setOwner] = useState<string | undefined>();
+  const [ptype, setPtype] = useState<string | undefined>();
+  const [aud, setAud] = useState<string | undefined>();
+  const [bk, setBk] = useState<string | undefined>();
+  const [grp, setGrp] = useState<string | undefined>();
   const [cycle, setCycle] = useState<'all' | 'normal' | 'off'>('all');
   const [adding, setAdding] = useState(false);
   const canWrite = useCanWrite();
@@ -403,7 +408,13 @@ export function Clients() {
   const importing = sp.get('import') === '1';
   const screens = Grid.useBreakpoint();
   const isNormal = (c: ClientRow) => (c.fy_end || '12-31') === '12-31';
-  const base = (data?.clients ?? []).filter((c) => (!q || `${clientName(c)} ${c.tax_id ?? ''} ${c.contact_name ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!owner || c.owner_id === owner));
+  const NONE = '__none';
+  const match = (v: string | null | undefined, f?: string) => !f || (f === NONE ? !v : v === f);
+  const base = (data?.clients ?? []).filter((c) => (!q || `${clientName(c)} ${c.tax_id ?? ''} ${c.contact_name ?? ''}`.toLowerCase().includes(q.toLowerCase()))
+    && match(c.owner_id, owner) && (!ptype || c.prefix === ptype) && match(c.auditor_id, aud) && match(c.bookkeeper_id, bk) && match(c.group?.id, grp));
+  const filtered = !!(owner || ptype || aud || bk || grp);
+  const groupOpts = [...new Map((data?.clients ?? []).filter((c) => c.group).map((c) => [c.group!.id, c.group!.name])).entries()].map(([value, label]) => ({ value, label }));
+  const userOpts = activeUsers(meta).map((u) => ({ value: u.id, label: u.name }));
   const list = base.filter((c) => cycle === 'all' || (cycle === 'normal' ? isNormal(c) : !isNormal(c)));
   const active = data?.clients.filter((c) => c.active).length ?? 0;
   const nNormal = base.filter(isNormal).length;
@@ -432,7 +443,6 @@ export function Clients() {
         title="รายชื่อลูกค้า" sub={data ? `คลิกแถวเพื่อเปิด Profile · ใช้งาน ${active} / ${data.limit} ราย` : undefined}
         extra={<>
           <Input.Search placeholder="ค้นหาชื่อหรือเลขนิติบุคคล" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: screens.md ? 230 : '100%' }} />
-          <Select placeholder="ผู้รับผิดชอบ" allowClear style={{ width: 150 }} value={owner} onChange={setOwner} options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} />
           <Checkbox checked={showAll} onChange={(e) => setShowAll(e.target.checked)}>รวมที่เลิกจ้าง</Checkbox>
           <Button icon={<ImportOutlined />} onClick={() => setSp({ import: '1' })} disabled={!canWrite}>นำเข้าจาก Excel</Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)} disabled={!canWrite}>เพิ่มบริษัท</Button>
@@ -452,6 +462,21 @@ export function Clients() {
           </Card>
         </Col>
       </Row>
+      <Card size="small" style={{ marginBottom: 12 }}>
+        <Space wrap size={[8, 8]}>
+          <Typography.Text type="secondary">เลือกดู:</Typography.Text>
+          <Select aria-label="ประเภท" placeholder="ประเภททั้งหมด" allowClear style={{ width: 140 }} value={ptype} onChange={setPtype} options={CLIENT_PREFIXES.map((p) => ({ value: p, label: p }))} />
+          <Select aria-label="ผู้สอบ" placeholder="ผู้สอบทั้งหมด" allowClear showSearch optionFilterProp="label" style={{ width: 170 }} value={aud} onChange={setAud}
+            options={[...(meta?.auditors ?? []).map((a) => ({ value: a.id, label: a.name })), { value: NONE, label: 'ยังไม่ระบุผู้สอบ' }]} />
+          <Select aria-label="ผู้ปฏิบัติงาน" placeholder="ผู้ปฏิบัติงานทั้งหมด" allowClear showSearch optionFilterProp="label" style={{ width: 170 }} value={owner} onChange={setOwner}
+            options={[...userOpts, { value: NONE, label: 'ยังไม่ระบุ' }]} />
+          <Select aria-label="ผู้ทำบัญชี" placeholder="ผู้ทำบัญชีทั้งหมด" allowClear showSearch optionFilterProp="label" style={{ width: 170 }} value={bk} onChange={setBk}
+            options={[...userOpts, { value: NONE, label: 'ยังไม่ระบุ' }]} />
+          <Select aria-label="รอบปิดงบ" placeholder={data ? `รอบปิดงบ ${data.fy + 543} ทั้งหมด` : 'รอบปิดงบทั้งหมด'} allowClear style={{ width: 180 }} value={grp} onChange={setGrp}
+            options={[...groupOpts, { value: NONE, label: 'ยังไม่เลือกรอบ' }]} />
+          {filtered && <Button type="link" onClick={() => { setPtype(undefined); setAud(undefined); setOwner(undefined); setBk(undefined); setGrp(undefined); }}>ล้างตัวกรอง</Button>}
+        </Space>
+      </Card>
       {!screens.md ? (
         <Card styles={{ body: { padding: 0 } }} loading={loading && !data}>
           <List dataSource={list} locale={{ emptyText: <Empty description="ไม่มีลูกค้าตามเงื่อนไข" /> }} pagination={list.length > 30 ? { pageSize: 30, size: 'small', align: 'center' } : false} renderItem={(c) => (
@@ -481,8 +506,9 @@ export function Clients() {
               </Space>
             ) },
             ...((meta?.firms.length ?? 0) > 1 ? [{ title: 'บ.บัญชี', key: 'firm', render: (_: unknown, c: ClientRow) => <Tag>{firmShort(meta, c.firm_id)}</Tag> }] : []),
-            { title: 'ผู้รับผิดชอบ', key: 'owner', render: (_: unknown, c: ClientRow) => userName(meta, c.owner_id) },
+            { title: 'ผู้ปฏิบัติงาน', key: 'owner', render: (_: unknown, c: ClientRow) => userName(meta, c.owner_id) },
             { title: 'ผู้สอบ', key: 'aud', render: (_: unknown, c: ClientRow) => meta?.auditors.find((a) => a.id === c.auditor_id)?.name ?? '–' },
+            { title: 'ผู้ทำบัญชี', key: 'bk', render: (_: unknown, c: ClientRow) => (c.bookkeeper_id ? userName(meta, c.bookkeeper_id) : '–') },
             { title: 'สิ้นรอบบัญชี', key: 'fy', render: (_: unknown, c: ClientRow) => (isNormal(c) ? <Typography.Text type="secondary">31 ธ.ค.</Typography.Text> : <Tag color="purple">{fyEndLabel(c.fy_end)}</Tag>) },
             { title: 'รอบปิดงบ', key: 'grp', render: (_: unknown, c: ClientRow) => (c.group ? c.group.name : c.prefix === 'บุคคล' ? '–' : <Tag color="gold">ยังไม่เลือก</Tag>) },
             { title: 'เอกสารค้าง', key: 'miss', render: (_: unknown, c: ClientRow) => (c.missing ? <Tag color="orange">ค้าง {c.missing} รายการ</Tag> : <Tag color="green">ครบ</Tag>) },
@@ -652,6 +678,7 @@ export function ClientProfile() {
         <Descriptions.Item label="ผู้ตรวจงาน">{c.reviewer_id ? userName(meta, c.reviewer_id) : <Typography.Text type="secondary">ผู้ดูแลสำนักงาน</Typography.Text>}</Descriptions.Item>
         <Descriptions.Item label={`ผู้ปิดงบ ${data.fy + 543}`}>{y.closer_id ? userName(meta, y.closer_id) : <Typography.Text type="secondary">ยังไม่กำหนด</Typography.Text>}</Descriptions.Item>
         <Descriptions.Item label="ผู้สอบบัญชี">{meta?.auditors.find((a) => a.id === c.auditor_id)?.name ?? '–'}</Descriptions.Item>
+        <Descriptions.Item label="ผู้ทำบัญชี">{c.bookkeeper_id ? userName(meta, c.bookkeeper_id) : '–'}</Descriptions.Item>
         <Descriptions.Item label={`รอบปิดงบ ${data.fy + 543}`}>
           {m5 ? <Select size="small" style={{ width: 150 }} value={y.group_id ?? ''} disabled={!canWrite} onChange={setGroup} aria-label="รอบปิดงบ" status={!y.group_id && c.prefix !== 'บุคคล' ? 'warning' : undefined}
             options={[{ value: '', label: 'ยังไม่เลือก' }, ...data.groups.map((g: any) => ({ value: g.id, label: g.name }))]} /> : (y.group?.name ?? '–')}
