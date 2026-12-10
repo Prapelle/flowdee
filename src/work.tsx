@@ -1,5 +1,5 @@
 // เฟส 1: ภาพรวม แจ้งเตือน บริษัทลูกค้า Profile และตั้งค่า
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Alert, App, Badge, Grid, Button, Card, Checkbox, Col, DatePicker, Descriptions, Empty, Form, Input, InputNumber, List, Modal, Popover, Progress, Row, Segmented, Select, Space,
@@ -223,7 +223,8 @@ export function Dashboard() {
   );
 }
 
-/* ====================== บริษัทลูกค้า ====================== */
+/* ====================== รายชื่อลูกค้า ====================== */
+const fyEndLabel = (v: string | null | undefined) => { const x = v || '12-31'; return `${Number(x.slice(3, 5))} ${MONTH_SHORT[Number(x.slice(0, 2)) - 1]}`; };
 export interface ClientRow {
   id: string; firm_id: string; prefix: string; name: string; tax_id: string | null; branch: string | null; owner_id: string | null; reviewer_id: string | null; auditor_id: string | null;
   fee: number; wht3: number; pay_by: string; fy_end: string; contact_name: string | null; contact_phone: string | null; contact_email: string | null;
@@ -363,20 +364,45 @@ export function Clients() {
   const meta = useMeta();
   const [sp, setSp] = useSearchParams();
   const [showAll, setShowAll] = useState(false);
-  const { data, loading, reload } = useLoad<{ clients: ClientRow[]; limit: number; period: string; fy: number }>(useFirmPath(`/work/clients${showAll ? '?all=1' : ''}`));
+  const [period, setPeriod] = useState<string | null>(null);
+  const qs = [showAll ? 'all=1' : '', period ? `period=${period}` : ''].filter(Boolean).join('&');
+  const { data, loading, reload } = useLoad<{ clients: ClientRow[]; limit: number; period: string; defaultPeriod: string; fy: number }>(useFirmPath(`/work/clients${qs ? '?' + qs : ''}`));
   const [q, setQ] = useState('');
   const [owner, setOwner] = useState<string | undefined>();
+  const [cycle, setCycle] = useState<'all' | 'normal' | 'off'>('all');
   const [adding, setAdding] = useState(false);
   const canWrite = useCanWrite();
   const nav = useNavigate();
   const importing = sp.get('import') === '1';
   const screens = Grid.useBreakpoint();
-  const list = (data?.clients ?? []).filter((c) => (!q || `${clientName(c)} ${c.tax_id ?? ''} ${c.contact_name ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!owner || c.owner_id === owner));
+  const isNormal = (c: ClientRow) => (c.fy_end || '12-31') === '12-31';
+  const base = (data?.clients ?? []).filter((c) => (!q || `${clientName(c)} ${c.tax_id ?? ''} ${c.contact_name ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!owner || c.owner_id === owner));
+  const list = base.filter((c) => cycle === 'all' || (cycle === 'normal' ? isNormal(c) : !isNormal(c)));
   const active = data?.clients.filter((c) => c.active).length ?? 0;
+  const nNormal = base.filter(isNormal).length;
+  const periods = useMemo(() => {
+    const d = data?.defaultPeriod ?? meta?.defaultPeriod;
+    if (!d) return [];
+    let y = Number(d.slice(0, 4)), m = Number(d.slice(5, 7));
+    const out: string[] = [];
+    m += 1; if (m > 12) { m = 1; y++; }
+    for (let i = 0; i < 14; i++) { out.push(`${y}-${String(m).padStart(2, '0')}`); m--; if (m < 1) { m = 12; y--; } }
+    return out;
+  }, [data?.defaultPeriod, meta?.defaultPeriod]);
+  const stat = (key: typeof cycle, label: string, n: number, hint: string) => (
+    <Col xs={8} md={6} key={key}>
+      <Card size="small" hoverable onClick={() => setCycle(key)} aria-pressed={cycle === key} role="button" aria-label={`${label} ${n} ราย`}
+        style={{ borderColor: cycle === key ? 'var(--ant-color-primary, #127A5E)' : undefined, boxShadow: cycle === key ? '0 0 0 1px #127A5E inset' : undefined }}>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>{label}</Typography.Text>
+        <div><Typography.Text strong style={{ fontSize: 22 }}>{n.toLocaleString('th-TH')}</Typography.Text> <Typography.Text type="secondary">ราย</Typography.Text></div>
+        {screens.md && <Typography.Text type="secondary" style={{ fontSize: 11 }}>{hint}</Typography.Text>}
+      </Card>
+    </Col>
+  );
   return (
     <>
       <PageHead
-        title="บริษัทลูกค้า" sub={data ? `${list.length} ราย คลิกแถวเพื่อเปิด Profile · ใช้งาน ${active} / ${data.limit} ราย` : undefined}
+        title="รายชื่อลูกค้า" sub={data ? `คลิกแถวเพื่อเปิด Profile · ใช้งาน ${active} / ${data.limit} ราย` : undefined}
         extra={<>
           <Input.Search placeholder="ค้นหาชื่อหรือเลขนิติบุคคล" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: screens.md ? 230 : '100%' }} />
           <Select placeholder="ผู้รับผิดชอบ" allowClear style={{ width: 150 }} value={owner} onChange={setOwner} options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} />
@@ -385,14 +411,29 @@ export function Clients() {
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)} disabled={!canWrite}>เพิ่มบริษัท</Button>
         </>}
       />
+      <Row gutter={[12, 12]} style={{ marginBottom: 12 }} align="stretch">
+        {stat('all', 'บริษัทรวม', base.length, 'ทุกรอบบัญชี')}
+        {stat('normal', 'รอบบัญชีปกติ', nNormal, 'สิ้นงวด 31 ธ.ค.')}
+        {stat('off', 'นอกรอบบัญชี', base.length - nNormal, 'สิ้นงวดเดือนอื่น')}
+        <Col xs={24} md={6}>
+          <Card size="small" style={{ height: '100%' }}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>รอบเดือนภาษีที่แสดง</Typography.Text>
+            <Select
+              aria-label="รอบเดือนภาษี" style={{ width: '100%', marginTop: 4 }} value={data?.period ?? period ?? undefined} onChange={(v) => setPeriod(v)}
+              options={periods.map((p) => ({ value: p, label: `เดือนภาษี ${periodLabel(p)}${p === data?.defaultPeriod ? ' (ปัจจุบัน)' : ''}` }))}
+            />
+          </Card>
+        </Col>
+      </Row>
       {!screens.md ? (
         <Card styles={{ body: { padding: 0 } }} loading={loading && !data}>
-          <List dataSource={list} locale={{ emptyText: <Empty description="ยังไม่มีบริษัทลูกค้า" /> }} pagination={list.length > 30 ? { pageSize: 30, size: 'small', align: 'center' } : false} renderItem={(c) => (
+          <List dataSource={list} locale={{ emptyText: <Empty description="ไม่มีลูกค้าตามเงื่อนไข" /> }} pagination={list.length > 30 ? { pageSize: 30, size: 'small', align: 'center' } : false} renderItem={(c) => (
             <List.Item onClick={() => nav(`/clients/${c.id}`)} className="fd-row" style={{ cursor: 'pointer', padding: '12px 16px', display: 'block', opacity: c.active ? 1 : 0.55 }}>
               <Typography.Text strong>{clientName(c)}</Typography.Text>
               <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{userName(meta, c.owner_id)}{c.tax_id ? ` · ${c.tax_id}` : ''}{c.active ? '' : ' · เลิกจ้างแล้ว'}</Typography.Text></div>
               <Space size={4} wrap style={{ marginTop: 6 }}>
                 <MonthlyStatusTag s={c.monthly_status ?? 'รอเอกสาร'} />
+                {!isNormal(c) && <Tag color="purple" style={{ marginInlineEnd: 0 }}>สิ้นงวด {fyEndLabel(c.fy_end)}</Tag>}
                 {!!c.missing && <Tag color="orange" style={{ marginInlineEnd: 0 }}>เอกสารค้าง {c.missing}</Tag>}
                 {!c.group && c.prefix !== 'บุคคล' && <Tag color="gold" style={{ marginInlineEnd: 0 }}>ยังไม่เลือกรอบปิดงบ</Tag>}
               </Space>
@@ -415,6 +456,7 @@ export function Clients() {
             ...((meta?.firms.length ?? 0) > 1 ? [{ title: 'บ.บัญชี', key: 'firm', render: (_: unknown, c: ClientRow) => <Tag>{firmShort(meta, c.firm_id)}</Tag> }] : []),
             { title: 'ผู้รับผิดชอบ', key: 'owner', render: (_: unknown, c: ClientRow) => userName(meta, c.owner_id) },
             { title: 'ผู้สอบ', key: 'aud', render: (_: unknown, c: ClientRow) => meta?.auditors.find((a) => a.id === c.auditor_id)?.name ?? '–' },
+            { title: 'สิ้นรอบบัญชี', key: 'fy', render: (_: unknown, c: ClientRow) => (isNormal(c) ? <Typography.Text type="secondary">31 ธ.ค.</Typography.Text> : <Tag color="purple">{fyEndLabel(c.fy_end)}</Tag>) },
             { title: 'รอบปิดงบ', key: 'grp', render: (_: unknown, c: ClientRow) => (c.group ? c.group.name : c.prefix === 'บุคคล' ? '–' : <Tag color="gold">ยังไม่เลือก</Tag>) },
             { title: 'เอกสารค้าง', key: 'miss', render: (_: unknown, c: ClientRow) => (c.missing ? <Tag color="orange">ค้าง {c.missing} รายการ</Tag> : <Tag color="green">ครบ</Tag>) },
             { title: data ? `ภาษี ${periodLabel(data.period)}` : 'ภาษี', key: 'mon', render: (_: unknown, c: ClientRow) => <MonthlyStatusTag s={c.monthly_status ?? 'รอเอกสาร'} /> },
@@ -670,7 +712,7 @@ export function ClientProfile() {
 
   return (
     <>
-      <div><Button type="link" style={{ paddingInline: 0 }} onClick={() => nav('/clients')}>← บริษัทลูกค้าทั้งหมด</Button></div>
+      <div><Button type="link" style={{ paddingInline: 0 }} onClick={() => nav('/clients')}>← รายชื่อลูกค้าทั้งหมด</Button></div>
       <PageHead
         title={clientName(c)}
         sub={<Space size={6} wrap>{!c.active && <Tag color="red">เลิกจ้างแล้ว</Tag>}<span>เลขนิติบุคคล {c.tax_id ?? '–'}{c.branch ? ` (${c.branch})` : ''}</span></Space>}

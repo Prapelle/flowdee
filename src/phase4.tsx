@@ -172,7 +172,7 @@ export function OwnerDashboard() {
         <Col xs={12} md={6}><Card size="small" loading={loading && !data} hoverable onClick={() => document.getElementById('unpaid')?.scrollIntoView({ behavior: 'smooth' })}><Statistic title="ค้างเก็บ" value={t ? baht(t.outstanding) : '–'} suffix="บาท" valueStyle={{ color: t?.outstanding ? '#cf1322' : undefined }} /><Typography.Text type="secondary">{data?.unpaid.length ?? 0} ราย</Typography.Text></Card></Col>
         <Col xs={12} md={6}><Card size="small" loading={loading && !data}><Statistic title={`ปิดงบปี ${(data?.fy ?? 0) + 543} เสร็จ`} value={t?.yearlyDone ?? 0} suffix={`/ ${t?.clients ?? 0}`} /><Typography.Text type={t?.overdue ? 'danger' : 'secondary'}>งานเลยกำหนดทั้งสำนักงาน {t?.overdue ?? 0}</Typography.Text></Card></Col>
       </Row>
-      {!!t?.unassigned && <Alert style={{ marginBottom: 12 }} type="warning" showIcon message={`มีลูกค้า ${t.unassigned} รายที่ยังไม่มีผู้รับผิดชอบ`} action={<Button size="small" onClick={() => nav('/clients')}>ไปที่บริษัทลูกค้า</Button>} />}
+      {!!t?.unassigned && <Alert style={{ marginBottom: 12 }} type="warning" showIcon message={`มีลูกค้า ${t.unassigned} รายที่ยังไม่มีผู้รับผิดชอบ`} action={<Button size="small" onClick={() => nav('/clients')}>ไปที่รายชื่อลูกค้า</Button>} />}
       <Card size="small" title="ค่าบริการรายเดือน: ต้องเก็บ / เก็บแล้ว" style={{ marginBottom: 12 }} loading={loading && !data}>
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 180, overflowX: 'auto', paddingBottom: 4 }}>
           {(data?.byMonth ?? []).map((x) => (
@@ -234,7 +234,7 @@ export function Manual() {
       'เมนู ผู้ใช้: เพิ่มพนักงาน ระบบให้รหัสผ่านชั่วคราว พนักงานต้องเปลี่ยนรหัสเมื่อเข้าครั้งแรก',
       'เมนู ตั้งค่างานบัญชี: ตั้งรูปแบบเลขที่เอกสาร ผู้สอบบัญชี (ชื่อ เลขทะเบียน เลขบัตรประชาชน บริษัท เลขนิติ ที่อยู่ เบอร์โทร) และรอบปิดงบ',
       'แท็บ Incentive ปิดงบเร็ว: ตั้งเงินรางวัลต่อรายตามเดือนที่ยื่นครบ (แก้ไขได้เฉพาะเจ้าของสำนักงาน)',
-      'เมนู บริษัทลูกค้า: เพิ่มทีละรายหรือนำเข้าจาก Excel แล้วกำหนดผู้รับผิดชอบ (ผู้ทำ) และผู้ตรวจงาน',
+      'เมนู รายชื่อลูกค้า: เพิ่มทีละรายหรือนำเข้าจาก Excel แล้วกำหนดผู้รับผิดชอบ (ผู้ทำ) และผู้ตรวจงาน · ด้านบนสรุปจำนวนบริษัทรวม / รอบบัญชีปกติ (สิ้นงวด 31 ธ.ค.) / นอกรอบบัญชี กดเพื่อกรองได้ และเลือกรอบเดือนภาษีที่จะแสดงสถานะได้',
     ] },
     { key: 'clients', title: 'บริษัทลูกค้าและ Profile', show: mods.M2, steps: [
       'กดชื่อลูกค้าเพื่อเปิด Profile: ข้อมูลติดต่อ ประวัติการคุย ไฟล์ งานรายเดือน และปิดงบ อยู่ในหน้าเดียว',

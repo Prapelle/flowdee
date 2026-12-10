@@ -37,7 +37,7 @@ export function GlobalSearch({ pages, clientsOn }: { pages: NavItem[]; clientsOn
   const options = !nq ? [] : [
     ...(() => {
       const cs = (list ?? []).filter((c) => norm(`${clientName(c)}${c.tax_id ?? ''}${c.contact_name ?? ''}`).includes(nq)).slice(0, 8);
-      return cs.length ? [{ label: <Typography.Text type="secondary" style={{ fontSize: 12 }}>บริษัทลูกค้า</Typography.Text>, options: cs.map((c) => ({ value: `c:${c.id}`, label: <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{clientName(c)}{!c.active && <Typography.Text type="secondary"> (เลิกจ้าง)</Typography.Text>}</span><Typography.Text type="secondary" style={{ fontSize: 12 }}>{c.tax_id ?? ''}</Typography.Text></div> })) }] : [];
+      return cs.length ? [{ label: <Typography.Text type="secondary" style={{ fontSize: 12 }}>รายชื่อลูกค้า</Typography.Text>, options: cs.map((c) => ({ value: `c:${c.id}`, label: <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{clientName(c)}{!c.active && <Typography.Text type="secondary"> (เลิกจ้าง)</Typography.Text>}</span><Typography.Text type="secondary" style={{ fontSize: 12 }}>{c.tax_id ?? ''}</Typography.Text></div> })) }] : [];
     })(),
     ...(() => {
       const ps = flat.filter((p) => norm(p.label).includes(nq)).slice(0, 5);

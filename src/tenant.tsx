@@ -83,7 +83,7 @@ export function TenantApp() {
     { key: '/', label: 'ภาพรวม', short: 'ภาพรวม', icon: <AppstoreOutlined /> },
     { key: '/owner', label: 'Dashboard', icon: <FundOutlined />, hidden: !manager || !mod('M4') },
     { key: '/calendar', label: 'ปฏิทินกำหนดยื่น', short: 'ปฏิทิน', icon: <CarryOutOutlined />, hidden: !mod('M4') && !mod('M5'), group: 'งานลูกค้า' },
-    { key: '/clients', label: 'บริษัทลูกค้า', short: 'ลูกค้า', icon: <ShopOutlined />, hidden: !mod('M2'), group: 'งานลูกค้า' },
+    { key: '/clients', label: 'รายชื่อลูกค้า', short: 'ลูกค้า', icon: <ShopOutlined />, hidden: !mod('M2'), group: 'งานลูกค้า' },
     { key: '/intake', label: 'รับ-ส่งเอกสาร', icon: <ContainerOutlined />, hidden: !mod('M3'), group: 'งานลูกค้า' },
     { key: '/monthly', label: 'งานประจำเดือน', short: 'งานเดือน', icon: <CalendarOutlined />, hidden: !mod('M4'), group: 'งานลูกค้า' },
     { key: '/yearly', label: 'ปิดงบประจำปี', icon: <FileDoneOutlined />, hidden: !mod('M5'), group: 'งานลูกค้า' },

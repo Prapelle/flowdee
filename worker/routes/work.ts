@@ -241,7 +241,10 @@ async function clientBody(c: Context<TEnv>, b: Record<string, unknown>, partial:
 
 /** รายชื่อลูกค้า + สรุปสถานะงาน (รอบปิดงบ เอกสารค้าง ภาษีงวดล่าสุด งบปีนี้) */
 workRoutes.get('/clients', requireModule('M2'), async (c) => {
-  const db = c.env.DB, t = tid(c), today = todayTH(), period = defaultPeriod(today), fy = defaultFy(today);
+  const db = c.env.DB, t = tid(c), today = todayTH(), fy = defaultFy(today);
+  const qp = c.req.query('period');
+  if (qp && !isPeriod(qp)) fail(400, 'งวดไม่ถูกต้อง');
+  const period = qp || defaultPeriod(today);
   const [list, miss, mon, ys, gs] = await Promise.all([
     clients.list(db, t, c.req.query('all') === '1', firmQ(c)), missing.openCounts(db, t), monthly.forPeriod(db, t, period), yearly.forYear(db, t, fy), groups.list(db, t, fy),
   ]);
@@ -250,7 +253,7 @@ workRoutes.get('/clients', requireModule('M2'), async (c) => {
   const yBy = new Map(ys.map((y) => [y.client_id, y]));
   const gBy = new Map(gs.map((g) => [g.id, g]));
   return c.json({
-    period, fy, limit: c.get('t').limits.max_clients,
+    period, defaultPeriod: defaultPeriod(today), fy, limit: c.get('t').limits.max_clients,
     clients: list.map((x) => {
       const y = yBy.get(x.id), g = y?.group_id ? gBy.get(y.group_id) : null, ysum = yearSummary(x, fy, y, g, today);
       return { ...x, missing: mc.get(x.id) ?? 0, group: g ? { id: g.id, name: g.name } : null, monthly_status: mBy.get(x.id)?.status ?? 'รอเอกสาร', year: { started: ysum.started, pct: ysum.progress.pct, done: ysum.done } };
