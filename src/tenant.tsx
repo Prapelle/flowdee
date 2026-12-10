@@ -521,7 +521,7 @@ const ACTION_LABEL: Record<string, string> = {
   'hr.plan.create': 'เพิ่มหลักสูตรในแผนพัฒนาบุคลากร', 'hr.plan.delete': 'ลบหลักสูตรจากแผนพัฒนาบุคลากร',
   'sales.create': 'ออกเอกสารขาย/ค่าใช้จ่าย', 'sales.update': 'แก้ไขเอกสารขาย/ค่าใช้จ่าย', 'sales.pay': 'รับชำระและออกใบเสร็จ', 'sales.void': 'ยกเลิกเอกสาร',
   'sales.qt_status': 'เปลี่ยนสถานะใบเสนอราคา', 'sales.monthly_batch': 'ออกใบแจ้งหนี้รายเดือนเป็นชุด', 'sales.pv_approve': 'อนุมัติค่าใช้จ่าย', 'sales.pv_reject': 'ไม่อนุมัติค่าใช้จ่าย', 'sales.pv_paid': 'บันทึกจ่ายค่าใช้จ่าย',
-  'docreq.settings': 'ตั้งค่าขอเอกสารรายเดือน', 'docreq.client': 'แก้รายการเอกสารที่ลูกค้าต้องส่ง',
+  'docreq.settings': 'ตั้งค่าขอเอกสารรายเดือน', 'incentive.settings': 'ตั้งค่า Incentive ปิดงบเร็ว', 'docreq.client': 'แก้รายการเอกสารที่ลูกค้าต้องส่ง',
   'auditor.create': 'เพิ่มผู้สอบบัญชี', 'auditor.update': 'แก้ไขผู้สอบบัญชี', 'group.create': 'สร้างรอบปิดงบ', 'group.update': 'แก้ไขรอบปิดงบ', 'group.delete': 'ลบรอบปิดงบ',
 };
 /** แปลงรายละเอียด JSON ให้อ่านง่าย: คีย์ภาษาไทย คั่นด้วย · */

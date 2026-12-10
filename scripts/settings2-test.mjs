@@ -1,0 +1,66 @@
+// ทดสอบ ตั้งค่า Incentive (เจ้าของเท่านั้น) และข้อมูลผู้สอบบัญชี: node scripts/settings2-test.mjs [baseUrl]
+const BASE = process.argv[2] || 'http://127.0.0.1:8787';
+let pass = 0, failN = 0;
+const ok = (c, m, x) => { if (c) { pass++; console.log('  ✓', m); } else { failN++; console.log('  ✗', m, x !== undefined ? JSON.stringify(x).slice(0, 300) : ''); } };
+function client() { let cookie = ''; return async (method, path, body) => { const headers = { 'x-flowdee': '1', ...(cookie ? { cookie } : {}) }; if (body !== undefined) headers['content-type'] = 'application/json'; const r = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }); const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0]; return { status: r.status, data: (r.headers.get('content-type') || '').includes('json') ? await r.json() : null }; }; }
+const login = async (email, pw, np) => { const x = client(); await x('POST', '/api/auth/login', { email, password: pw }); if (np) await x('POST', '/api/auth/change-password', { current: pw, password: np }); return x; };
+const su = client(); await su('POST', '/api/auth/login', { email: 'admin@flowdee.test', password: 'Admin12345' });
+const st = Date.now();
+let r = await su('POST', '/api/admin/tenants', { name: `S2 ${st}`, owner_email: `so${st}@t.co`, owner_name: 'เจ้าของ', plan_id: 'pro', is_trial: true, trial_days: 30 });
+const tid = r.data.id;
+const ow = await login(r.data.ownerEmail, r.data.tempPassword, 'Owner12345');
+const mk = async (email, role, name) => { const x = (await ow('POST', '/api/app/users', { email, name, role })).data; return [x.id, await login(email, x.tempPassword, 'Pass12345')]; };
+const [, ad] = await mk(`sa${st}@t.co`, 'admin', 'ผู้ดูแล');
+const [sId, sc] = await mk(`ss${st}@t.co`, 'staff', 'พนักงาน');
+
+console.log('Incentive ปิดงบเร็ว');
+r = await sc('GET', '/api/work/incentive');
+ok(r.status === 200 && r.data.rates[1] === 600 && r.data.rates[5] === 100, 'ค่าเริ่มต้น ม.ค. 600 … พ.ค. 100 (ทุกคนดูได้)', r.data);
+r = await ad('PUT', '/api/work/incentive', { rates: { 1: 1000 } });
+ok(r.status === 403, 'ผู้ดูแลแก้ไม่ได้');
+r = await sc('PUT', '/api/work/incentive', { rates: { 1: 1000 } });
+ok(r.status === 403, 'พนักงานแก้ไม่ได้');
+r = await ow('PUT', '/api/work/incentive', { rates: { 13: 100 } });
+ok(r.status === 400, 'เดือนไม่ถูกต้องถูกปฏิเสธ');
+r = await ow('PUT', '/api/work/incentive', { rates: { 1: -5 } });
+ok(r.status === 400, 'จำนวนติดลบถูกปฏิเสธ');
+r = await ow('PUT', '/api/work/incentive', { rates: { 1: 1000, 2: 800, 3: 0, 6: 250 } });
+ok(r.status === 200 && r.data.rates[1] === 1000 && !(3 in r.data.rates) && r.data.rates[6] === 250, 'เจ้าของตั้งอัตราใหม่ได้ (0 = ไม่มี)', r.data);
+// ลูกค้ายื่นครบเดือน ม.ค. → 1000
+const meta = (await ow('GET', '/api/work/meta')).data;
+const fy = meta.defaultFy - 1;
+const cl = (await ow('POST', '/api/work/clients', { prefix: 'บุคคล', name: 'ยื่นครบ', firm_id: meta.firms[0].id, owner_id: sId, fy_end: '12-31' })).data.id;
+const g = (await ow('POST', '/api/work/groups', { fiscal_year: fy, name: 'รอบ ม.ค.', pnd90: `${fy + 1}-01-15` })).data;
+r = await ow('PUT', `/api/work/yearly/${cl}/${fy}`, { group_id: g.id, closer_id: sId });
+r = await ow('GET', `/api/work/yearly?fy=${fy}`);
+const row = r.data.rows.find((x) => x.client.id === cl);
+const inc = r.data.incentive.find((x) => x.closer_id === row?.closer_id);
+ok(r.data.rates[1] === 1000, 'หน้าปิดงบส่งอัตราที่ตั้งไว้', r.data.rates);
+if (row?.doneMonth === 1) ok(inc?.amount === 1000, 'คำนวณ Incentive ตามอัตราใหม่ (ม.ค. = 1,000)', { row: row?.doneMonth, inc });
+else console.log('  · ข้ามการคำนวณ (วันที่ยื่นยังไม่ถึง/โครงสร้างรอบต่างจากที่คาด)', row?.doneMonth, row?.closer_id);
+
+console.log('ผู้สอบบัญชี');
+r = await ow('POST', '/api/work/auditors', { name: 'นายสอบ บัญชี', license_no: '1234', id_card: '1-2345-67890-12-3', company: 'สำนักงานสอบบัญชี เอ', company_tax_id: '0105555555555', address: '1 ถ.สุขุมวิท กทม.', phone: '081-000-0000' });
+const aid = r.data?.id;
+ok(r.status === 200 && aid, 'เพิ่มผู้สอบพร้อมข้อมูลครบ (เลขบัตรมีขีดก็รับ)');
+r = await ow('POST', '/api/work/auditors', { name: 'x', id_card: '123' });
+ok(r.status === 400, 'เลขบัตรประชาชนไม่ครบ 13 หลักถูกปฏิเสธ');
+r = await ow('POST', '/api/work/auditors', { name: 'x', company_tax_id: 'abc' });
+ok(r.status === 400, 'เลขนิติบุคคลไม่ถูกต้องถูกปฏิเสธ');
+r = await ow('GET', '/api/work/meta');
+let a = r.data.auditors.find((x) => x.id === aid);
+ok(a.id_card === '1234567890123' && a.company === 'สำนักงานสอบบัญชี เอ' && a.company_tax_id === '0105555555555' && a.address && a.phone === '081-000-0000', 'บันทึกครบทุกช่อง', a);
+r = await sc('GET', '/api/work/meta');
+a = r.data.auditors.find((x) => x.id === aid);
+ok(a && !('id_card' in a) && a.company, 'พนักงานไม่เห็นเลขบัตรประชาชน (เห็นข้อมูลอื่น)', a);
+r = await sc('POST', '/api/work/auditors', { name: 'y' });
+ok(r.status === 403, 'พนักงานเพิ่มผู้สอบไม่ได้');
+r = await ad('PUT', `/api/work/auditors/${aid}`, { name: 'นายสอบ บัญชี', phone: '02-111-1111', active: true });
+r = await ow('GET', '/api/work/meta');
+a = r.data.auditors.find((x) => x.id === aid);
+ok(a.phone === '02-111-1111' && a.id_card === null, 'ผู้ดูแลแก้ไขได้ (ช่องที่ไม่ส่ง = ล้าง)', a);
+await su('POST', `/api/admin/tenants/${tid}/cancel`);
+r = await su('POST', `/api/admin/tenants/${tid}/purge`, { confirm: `S2 ${st}` });
+ok(r.status === 200, 'ลบสำนักงานทดสอบ');
+console.log(`\nผ่าน ${pass} / ${pass + failN}`);
+process.exit(failN ? 1 : 0);

@@ -506,8 +506,9 @@ export function Yearly() {
   const [sp] = useSearchParams();
   const [fy, setFy] = useState<number | null>(null);
   const year = fy ?? meta?.defaultFy ?? null;
-  const { data, loading, reload } = useLoad<{ fy: number; groups: any[]; rows: any[]; incentive: any[] }>(useFirmPath(year ? `/work/yearly?fy=${year}` : null));
+  const { data, loading, reload } = useLoad<{ fy: number; groups: any[]; rows: any[]; incentive: any[]; rates: Record<string, number> }>(useFirmPath(year ? `/work/yearly?fy=${year}` : null));
   const [edit, setEdit] = useState<string | null>(sp.get('client'));
+  const isMgr = useManager();
   const [owner, setOwner] = useState<string | undefined>();
   const [q, setQ] = useState('');
   const canWrite = useCanWrite();
@@ -560,7 +561,7 @@ export function Yearly() {
           ) },
           { key: 'incentive', label: 'Incentive ปิดงบเร็ว', children: (
             <>
-              <Typography.Paragraph type="secondary">นับรายที่ยื่นครบทุกแบบแล้ว ตามเดือนที่ยื่นครบ: {Object.entries(INCENTIVE).map(([m, v]) => `${MONTH_SHORT[Number(m) - 1]} ${v}`).join(' · ')} บาทต่อราย</Typography.Paragraph>
+              <Typography.Paragraph type="secondary">นับรายที่ยื่นครบทุกแบบแล้ว ตามเดือนที่ยื่นครบ: {Object.entries(data?.rates ?? INCENTIVE).sort((a, b) => Number(a[0]) - Number(b[0])).map(([m, v]) => `${MONTH_SHORT[Number(m) - 1]} ${Number(v).toLocaleString('th-TH')}`).join(' · ') || 'ยังไม่ได้ตั้งอัตรา'} บาทต่อราย {isMgr && <Typography.Link onClick={() => nav('/settings?tab=incentive')}>ตั้งค่า</Typography.Link>}</Typography.Paragraph>
               <Table size="small" rowKey="closer_id" pagination={false} dataSource={activeUsers(meta).map((u) => data?.incentive.find((i) => i.closer_id === u.id) ?? { closer_id: u.id, count: 0, amount: 0 })} columns={[
                 { title: 'ผู้ปิดงบ', key: 'n', render: (_: unknown, r: any) => userName(meta, r.closer_id) },
                 { title: 'ยื่นครบแล้ว (ราย)', dataIndex: 'count', align: 'right' },

@@ -35,7 +35,7 @@ export interface Meta {
   today: string; defaultPeriod: string; defaultFy: number;
   firms: { id: string; name: string; short_name: string }[];
   users: { id: string; name: string; active: boolean }[];
-  auditors: { id: string; name: string; license_no: string | null; active: number }[];
+  auditors: { id: string; name: string; license_no: string | null; active: number; id_card?: string | null; company: string | null; company_tax_id: string | null; address: string | null; phone: string | null }[];
 }
 let meta: Meta | null = null;
 let metaKey = '';

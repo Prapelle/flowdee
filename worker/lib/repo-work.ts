@@ -36,16 +36,19 @@ export const series = {
 };
 
 /* ---------------- ผู้สอบบัญชี ---------------- */
-export interface AuditorRow { id: string; tenant_id: string; name: string; license_no: string | null; active: number; created_at: string }
+export interface AuditorInfo { name: string; license_no: string | null; id_card: string | null; company: string | null; company_tax_id: string | null; address: string | null; phone: string | null }
+export interface AuditorRow extends AuditorInfo { id: string; tenant_id: string; active: number; created_at: string }
 export const auditors = {
   list: (db: DB, tenantId: string) => all<AuditorRow>(db, 'SELECT * FROM auditors WHERE tenant_id = ? ORDER BY active DESC, name', tenantId),
-  async create(db: DB, tenantId: string, name: string, license: string | null) {
+  async create(db: DB, tenantId: string, a: AuditorInfo) {
     const id = newId('ad_');
-    await run(db, 'INSERT INTO auditors (id, tenant_id, name, license_no, active, created_at) VALUES (?,?,?,?,1,?)', id, tenantId, name, license, nowIso());
+    await run(db, 'INSERT INTO auditors (id, tenant_id, name, license_no, id_card, company, company_tax_id, address, phone, active, created_at) VALUES (?,?,?,?,?,?,?,?,?,1,?)',
+      id, tenantId, a.name, a.license_no, a.id_card, a.company, a.company_tax_id, a.address, a.phone, nowIso());
     return id;
   },
-  update: (db: DB, tenantId: string, id: string, name: string, license: string | null, active: number) =>
-    run(db, 'UPDATE auditors SET name = ?, license_no = ?, active = ? WHERE id = ? AND tenant_id = ?', name, license, active, id, tenantId),
+  update: (db: DB, tenantId: string, id: string, a: AuditorInfo, active: number) =>
+    run(db, 'UPDATE auditors SET name = ?, license_no = ?, id_card = ?, company = ?, company_tax_id = ?, address = ?, phone = ?, active = ? WHERE id = ? AND tenant_id = ?',
+      a.name, a.license_no, a.id_card, a.company, a.company_tax_id, a.address, a.phone, active, id, tenantId),
 };
 
 /* ---------------- รอบปิดงบ ---------------- */

@@ -70,7 +70,7 @@ workRoutes.get('/meta', async (c) => {
     today: todayTH(), defaultPeriod: defaultPeriod(), defaultFy: defaultFy(),
     firms: fs.map((f) => ({ id: f.id, name: f.name, short_name: f.short_name })),
     users: us.map((u) => ({ id: u.id, name: (u.name || u.email) + (u.deleted_at ? ' (ลบแล้ว)' : u.active ? '' : ' (ปิดใช้งาน)'), active: !!u.active })),
-    auditors: ads,
+    auditors: isManager(c) ? ads : ads.map(({ id_card: _x, ...a }) => a),
   });
 });
 
@@ -105,21 +105,53 @@ workRoutes.put('/series', requireModule('M1'), manage, async (c) => {
   return c.json({ ok: true });
 });
 
-workRoutes.post('/auditors', requireModule('M1'), manage, async (c) => {
-  const b = await c.req.json<{ name: string; license_no?: string }>();
+const digits = (v: unknown, n: number, label: string) => {
+  const x = optStr(v, 40)?.replace(/[\s-]/g, '') ?? null;
+  if (x && !new RegExp(`^\\d{${n}}$`).test(x)) fail(400, `${label}ต้องเป็นตัวเลข ${n} หลัก`);
+  return x;
+};
+function auditorBody(b: Record<string, unknown>) {
   const name = str(b.name, 100);
   if (!name) fail(400, 'กรอกชื่อผู้สอบบัญชี');
-  const id = await auditors.create(c.env.DB, tid(c), name, optStr(b.license_no, 30));
-  await log(c, 'auditor.create', name);
+  return {
+    name, license_no: optStr(b.license_no, 30), id_card: digits(b.id_card, 13, 'เลขบัตรประชาชน'),
+    company: optStr(b.company, 150), company_tax_id: digits(b.company_tax_id, 13, 'เลขทะเบียนนิติบุคคล'),
+    address: optStr(b.address, 500), phone: optStr(b.phone, 40),
+  };
+}
+workRoutes.post('/auditors', requireModule('M1'), manage, async (c) => {
+  const a = auditorBody(await c.req.json());
+  const id = await auditors.create(c.env.DB, tid(c), a);
+  await log(c, 'auditor.create', a.name);
   return c.json({ id });
 });
 workRoutes.put('/auditors/:id', requireModule('M1'), manage, async (c) => {
-  const b = await c.req.json<{ name: string; license_no?: string; active?: boolean }>();
-  const name = str(b.name, 100);
-  if (!name) fail(400, 'กรอกชื่อผู้สอบบัญชี');
-  await auditors.update(c.env.DB, tid(c), c.req.param('id'), name, optStr(b.license_no, 30), b.active === false ? 0 : 1);
-  await log(c, 'auditor.update', name);
+  const b = await c.req.json<Record<string, unknown>>();
+  const a = auditorBody(b);
+  await auditors.update(c.env.DB, tid(c), c.req.param('id'), a, b.active === false ? 0 : 1);
+  await log(c, 'auditor.update', a.name);
   return c.json({ ok: true });
+});
+
+/* =============== Incentive ปิดงบเร็ว (ตั้งค่า: เจ้าของเท่านั้น) =============== */
+async function incentiveRates(db: D1Database, t: string): Promise<Record<number, number>> {
+  const r = await db.prepare('SELECT value FROM app_settings WHERE key = ?').bind(`incentive:${t}`).first<{ value: string }>();
+  return r ? (JSON.parse(r.value) as Record<number, number>) : INCENTIVE;
+}
+workRoutes.get('/incentive', requireModule('M5'), async (c) => c.json({ rates: await incentiveRates(c.env.DB, tid(c)), defaults: INCENTIVE }));
+workRoutes.put('/incentive', requireModule('M5'), requireRole('owner'), async (c) => {
+  const b = await c.req.json<{ rates?: Record<string, unknown> }>();
+  if (!b.rates || typeof b.rates !== 'object') fail(400, 'ข้อมูลไม่ถูกต้อง');
+  const rates: Record<number, number> = {};
+  for (const [k, v] of Object.entries(b.rates)) {
+    const m = Number(k), n = Number(v);
+    if (!Number.isInteger(m) || m < 1 || m > 12) fail(400, 'เดือนไม่ถูกต้อง');
+    if (!Number.isFinite(n) || n < 0 || n > 1_000_000) fail(400, 'จำนวนเงินต้องอยู่ระหว่าง 0–1,000,000 บาท');
+    if (n > 0) rates[m] = Math.round(n);
+  }
+  await c.env.DB.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(`incentive:${tid(c)}`, JSON.stringify(rates)).run();
+  await log(c, 'incentive.settings', null, rates);
+  return c.json({ ok: true, rates });
 });
 
 const GROUP_KEYS = ['meet', 'boj5', 'sbc3', 'sbc5', 'pnd50', 'pnd90'] as const;
@@ -527,7 +559,7 @@ workRoutes.post('/monthly/:clientId/:period/:act{approve|return}', requireModule
 workRoutes.get('/yearly', requireModule('M5'), async (c) => {
   const db = c.env.DB, t = tid(c);
   const fy = fyParam(c.req.query('fy'));
-  const [cls, rows, gs] = await Promise.all([clients.list(db, t, false, firmQ(c)), yearly.forYear(db, t, fy), groups.list(db, t, fy)]);
+  const [cls, rows, gs, rates] = await Promise.all([clients.list(db, t, false, firmQ(c)), yearly.forYear(db, t, fy), groups.list(db, t, fy), incentiveRates(db, t)]);
   const byId = new Map(rows.map((r) => [r.client_id, r]));
   const gById = new Map(gs.map((g) => [g.id, g]));
   const today = todayTH();
@@ -543,10 +575,10 @@ workRoutes.get('/yearly', requireModule('M5'), async (c) => {
   for (const r of out) {
     if (!r.doneMonth || !r.closer_id) continue;
     const e = inc.get(r.closer_id) ?? { closer_id: r.closer_id, count: 0, amount: 0 };
-    e.count++; e.amount += INCENTIVE[r.doneMonth] ?? 0;
+    e.count++; e.amount += rates[r.doneMonth] ?? 0;
     inc.set(r.closer_id, e);
   }
-  return c.json({ fy, groups: gs, rows: out, incentive: [...inc.values()] });
+  return c.json({ fy, groups: gs, rows: out, incentive: [...inc.values()], rates });
 });
 
 workRoutes.put('/yearly/:clientId/:fy', requireModule('M5'), async (c) => {

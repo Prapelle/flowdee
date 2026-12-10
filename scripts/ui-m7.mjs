@@ -77,7 +77,7 @@ await p.keyboard.press('Escape');
 
 console.log('ใบเสนอราคา → ใบแจ้งหนี้');
 await p.getByRole('tab', { name: /ใบเสนอราคา/ }).click();
-await p.getByRole('button', { name: 'สร้างใบเสนอราคา' }).click();
+await p.getByRole('button', { name: 'สร้างใบเสนอราคา' }).first().click();
 const fm = p.locator('.ant-modal:visible');
 await fm.getByLabel('ลูกค้า').first().click();
 await p.locator('.ant-select-item-option').filter({ hasText: 'บุรีรัมย์ฟู้ดส์' }).click();
@@ -102,7 +102,7 @@ await p.waitForTimeout(400);
 
 console.log('ใบสำคัญจ่าย');
 await p.getByRole('tab', { name: /ค่าใช้จ่าย/ }).click({ timeout: 5000 });
-await p.getByRole('button', { name: 'สร้างใบสำคัญจ่าย' }).click();
+await p.getByRole('button', { name: 'สร้างใบสำคัญจ่าย' }).first().click();
 const pf = p.locator('.ant-modal:visible');
 await pf.getByLabel('ผู้รับเงิน').fill('การไฟฟ้าส่วนภูมิภาค');
 await pf.getByLabel('หมวดค่าใช้จ่าย').first().click();

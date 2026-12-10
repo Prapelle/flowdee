@@ -19,6 +19,7 @@ const DocreqSettings = lazy(() => import('./docreq').then((m) => ({ default: m.D
 const ClientFinance = lazy(() => import('./sales').then((m) => ({ default: m.ClientFinance })));
 import {
   baht, CLIENT_PREFIXES, clientName, FILE_CATS, FORMS, missingMessage, mTone, periodLabel, RESETS, thDate,
+  MONTH_SHORT,
 } from '../shared/accounting';
 import { FormCell, GroupsPanel, MonthlyDrawer, MonthlyStatusTag, ReceiptModal, ReceiptTable, StepsEditor } from './work2';
 
@@ -760,6 +761,7 @@ export function Settings() {
   const meta = useMeta();
   const m5 = useModule('M5');
   const m3s = useModule('M3');
+  const ownerEdit = useAuth().me?.tenant?.role === 'owner' && useCanWrite();
   const { message } = App.useApp();
   const [editS, setEditS] = useState<any | null>(null);
   const [editA, setEditA] = useState<any | null>(null);
@@ -782,7 +784,7 @@ export function Settings() {
   const years = meta ? [meta.defaultFy + 1, meta.defaultFy, meta.defaultFy - 1] : [];
   return (
     <>
-      <PageHead title="ตั้งค่างานบัญชี" sub={manager ? 'รอบปิดงบ เลขที่เอกสาร และผู้สอบบัญชี' : 'ดูได้อย่างเดียว เฉพาะเจ้าของและผู้ดูแลแก้ไขได้ (เลือกรอบให้ลูกค้าได้)'} />
+      <PageHead title="ตั้งค่างานบัญชี" sub={manager ? 'รอบปิดงบ Incentive เลขที่เอกสาร และผู้สอบบัญชี' : 'ดูได้อย่างเดียว เฉพาะเจ้าของและผู้ดูแลแก้ไขได้ (เลือกรอบให้ลูกค้าได้)'} />
       <Card>
         <Tabs activeKey={tab} onChange={(k) => setSp({ tab: k })} items={[
           ...(m5 ? [{ key: 'groups', label: 'รอบปิดงบ', children: (
@@ -791,6 +793,7 @@ export function Settings() {
               {year && <GroupsPanel key={year} fy={year} />}
             </>
           ) }] : []),
+          ...(m5 ? [{ key: 'incentive', label: 'Incentive ปิดงบเร็ว', children: <IncentiveSettings canEdit={ownerEdit} /> }] : []),
           ...(m3s ? [{ key: 'docreq', label: 'ขอเอกสารรายเดือน', children: <Suspense fallback={<Card loading bordered={false} />}><DocreqSettings /></Suspense> }] : []),
           { key: 'numbering', label: 'เลขที่เอกสาร', children: (
             <>
@@ -812,8 +815,12 @@ export function Settings() {
               <Table size="small" rowKey="id" dataSource={meta?.auditors} pagination={false} locale={{ emptyText: 'ยังไม่มีผู้สอบบัญชี' }} columns={[
                 { title: 'ชื่อ', dataIndex: 'name', render: (v: string, a: any) => <span style={{ opacity: a.active ? 1 : 0.5 }}>{v}{a.active ? '' : ' (ไม่ใช้งาน)'}</span> },
                 { title: 'เลขทะเบียน', dataIndex: 'license_no' },
+                { title: 'บริษัท', key: 'co', render: (_: unknown, a: any) => a.company ? <Space direction="vertical" size={0}><span>{a.company}</span>{a.company_tax_id && <Typography.Text type="secondary" style={{ fontSize: 12 }}>เลขนิติ {a.company_tax_id}</Typography.Text>}</Space> : '–' },
+                { title: 'เบอร์โทร', dataIndex: 'phone', render: (v: string | null) => v || '–' },
+                ...(manager ? [{ title: 'เลขบัตรประชาชน', dataIndex: 'id_card', render: (v: string | null) => v ? `${v.slice(0, 1)}-${v.slice(1, 5)}-xxxxx-${v.slice(10, 12)}-${v.slice(12)}` : '–' }] : []),
                 { title: '', key: 'e', render: (_: unknown, a: any) => <Button size="small" icon={<EditOutlined />} disabled={!canWrite} onClick={() => setEditA(a)} aria-label="แก้ไข" /> },
-              ]} />
+              ]} scroll={{ x: 800 }}
+                expandable={{ rowExpandable: (a: any) => !!a.address, expandedRowRender: (a: any) => <Typography.Text type="secondary">ที่อยู่: {a.address}</Typography.Text> }} />
             </>
           ) },
         ]} />
@@ -828,13 +835,67 @@ export function Settings() {
         </Row>
         <SeriesPreview preview={preview} />
       </FormModal>
-      <FormModal open={!!editA} title={editA?.id ? 'แก้ไขผู้สอบบัญชี' : 'เพิ่มผู้สอบบัญชี'} onCancel={() => setEditA(null)} onFinish={saveA}
-        initialValues={editA?.id ? { name: editA.name, license_no: editA.license_no, active: !!editA.active } : { active: true }}>
-        <Form.Item name="name" label="ชื่อ" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input /></Form.Item>
-        <Form.Item name="license_no" label="เลขทะเบียนผู้สอบบัญชี"><Input /></Form.Item>
+      <FormModal width={680} open={!!editA} title={editA?.id ? 'แก้ไขผู้สอบบัญชี' : 'เพิ่มผู้สอบบัญชี'} onCancel={() => setEditA(null)} onFinish={saveA}
+        initialValues={editA?.id ? { ...editA, active: !!editA.active } : { active: true }}>
+        <Row gutter={12}>
+          <Col xs={24} md={12}><Form.Item name="name" label="ชื่อ-นามสกุล" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="license_no" label="เลขทะเบียนผู้สอบบัญชี"><Input /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="id_card" label="เลขบัตรประชาชน" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]} normalize={(v: string) => v?.replace(/[^\d]/g, '')}><Input inputMode="numeric" maxLength={20} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="phone" label="เบอร์โทร"><Input inputMode="tel" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="company" label="บริษัท (สำนักงานสอบบัญชี)"><Input /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="company_tax_id" label="เลขทะเบียนนิติบุคคล" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]} normalize={(v: string) => v?.replace(/[^\d]/g, '')}><Input inputMode="numeric" maxLength={20} /></Form.Item></Col>
+          <Col span={24}><Form.Item name="address" label="ที่อยู่"><Input.TextArea rows={2} /></Form.Item></Col>
+        </Row>
         {editA?.id && <Form.Item name="active" label="ใช้งาน" valuePropName="checked"><Switch /></Form.Item>}
       </FormModal>
     </>
   );
 }
 
+
+/* ---------- ตั้งค่า Incentive ปิดงบเร็ว (แก้ได้เฉพาะเจ้าของ) ---------- */
+function IncentiveSettings({ canEdit }: { canEdit: boolean }) {
+  const { data, loading, reload } = useLoad<{ rates: Record<string, number>; defaults: Record<string, number> }>('/work/incentive');
+  const { message } = App.useApp();
+  const [vals, setVals] = useState<Record<number, number | null>>({});
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (data) setVals(Object.fromEntries(MONTH_SHORT.map((_, i) => [i + 1, data.rates[i + 1] ?? null])));
+  }, [data]);
+  const save = async () => {
+    setSaving(true);
+    try {
+      const rates = Object.fromEntries(Object.entries(vals).filter(([, v]) => v && v > 0));
+      await api.put('/work/incentive', { rates });
+      message.success('บันทึก Incentive แล้ว');
+      reload();
+    } catch (e) { message.error(errMsg(e)); } finally { setSaving(false); }
+  };
+  if (loading && !data) return <Card loading bordered={false} />;
+  return (
+    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
+        เงินรางวัลต่อราย ให้ผู้ปิดงบ ตามเดือนที่ลูกค้ายื่นครบทุกแบบ (ปล่อยว่าง = ไม่มี Incentive เดือนนั้น) · ใช้คำนวณในหน้า ปิดงบประจำปี → Incentive ปิดงบเร็ว
+        {!canEdit && ' · แก้ไขได้เฉพาะเจ้าของสำนักงาน'}
+      </Typography.Paragraph>
+      <Row gutter={[12, 12]} style={{ maxWidth: 720 }}>
+        {MONTH_SHORT.map((m, i) => (
+          <Col xs={12} sm={8} md={6} key={m}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>ยื่นครบเดือน {m}</Typography.Text>
+            <InputNumber
+              aria-label={`Incentive เดือน ${m}`} min={0} max={1000000} step={50} style={{ width: '100%' }} addonAfter="บาท" disabled={!canEdit}
+              value={vals[i + 1] ?? null} onChange={(v) => setVals((x) => ({ ...x, [i + 1]: v as number | null }))}
+              formatter={(v) => (v === undefined || v === null || String(v) === '' ? '' : Number(v).toLocaleString('th-TH'))} parser={(v) => Number((v ?? '').replace(/[^\d]/g, '')) as any}
+            />
+          </Col>
+        ))}
+      </Row>
+      {canEdit && (
+        <Space>
+          <Button type="primary" loading={saving} onClick={save}>บันทึก</Button>
+          <Button onClick={() => data && setVals(Object.fromEntries(MONTH_SHORT.map((_, i) => [i + 1, data.defaults[i + 1] ?? null])))}>ใช้ค่าเริ่มต้น</Button>
+        </Space>
+      )}
+    </Space>
+  );
+}
