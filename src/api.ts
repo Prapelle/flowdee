@@ -34,7 +34,7 @@ export const api = {
   post: <T = any>(p: string, b?: unknown) => request<T>('POST', p, b ?? {}),
   put: <T = any>(p: string, b?: unknown) => request<T>('PUT', p, b ?? {}),
   patch: <T = any>(p: string, b?: unknown) => request<T>('PATCH', p, b ?? {}),
-  del: <T = any>(p: string) => request<T>('DELETE', p),
+  del: <T = any>(p: string, body?: unknown) => request<T>('DELETE', p, body),
   upload: <T = any>(p: string, form: FormData) => request<T>('POST', p, form),
 };
 

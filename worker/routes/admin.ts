@@ -135,7 +135,7 @@ adminRoutes.get('/tenants/:id', async (c) => {
     tenant: t, plan: { ...ctx.plan, modules: JSON.parse(ctx.plan.modules) }, status: ctx.status, limits: ctx.limits, modules: ctx.modules,
     overrides: Object.fromEntries(overrides.map((o) => [o.module, !!o.enabled])),
     usage: { users: userList.filter((u) => u.active).length, firms: firmCount, storage_bytes: usedBytes, month: Object.fromEntries(monthUsage.map((m) => [m.metric, m.count])) },
-    users: userList.map((u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, active: !!u.active, last_login_at: u.last_login_at })),
+    users: userList.filter((u) => !u.deleted_at).map((u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, active: !!u.active, last_login_at: u.last_login_at })),
     payments: payList, audit: logs,
     supportAccess: !!t.support_access_until && t.support_access_until > new Date().toISOString(),
   });
@@ -289,9 +289,23 @@ adminRoutes.post('/tenants/:id/impersonate', async (c) => {
 /* ---------- บันทึกหลังบ้าน / ทีมงาน / งานรายวัน ---------- */
 adminRoutes.get('/audit', async (c) => c.json({ audit: await audit.listPlatform(c.env.DB) }));
 
+/** ลบคนในทีม flowdee ได้เฉพาะบัญชีหลักนี้ */
+const TEAM_OWNER_EMAIL = 'jsuparkit@gmail.com';
+const isTeamOwner = (c: Context<AppEnv>) => c.get('session').user.email.toLowerCase() === TEAM_OWNER_EMAIL;
+
 adminRoutes.get('/admins', async (c) =>
-  c.json({ admins: (await users.listSuper(c.env.DB)).map((u) => ({ id: u.id, email: u.email, name: u.name, active: !!u.active, last_login_at: u.last_login_at })) }),
+  c.json({ canDelete: isTeamOwner(c), admins: (await users.listSuper(c.env.DB)).map((u) => ({ id: u.id, email: u.email, name: u.name, active: !!u.active, last_login_at: u.last_login_at })) }),
 );
+
+adminRoutes.delete('/admins/:id', async (c) => {
+  if (!isTeamOwner(c)) fail(403, `ลบคนในทีม flowdee ได้เฉพาะ ${TEAM_OWNER_EMAIL}`);
+  const u = await users.byId(c.env.DB, c.req.param('id'));
+  if (!u || u.role !== 'super_admin' || u.deleted_at) fail(404, 'ไม่พบบัญชี');
+  if (u.id === c.get('session').user.id) fail(400, 'ลบบัญชีของตัวเองไม่ได้');
+  await users.softDeleteSuper(c.env.DB, u.id, await hashPassword(tempPassword() + tempPassword()));
+  await log(c, 'admin.delete', null, u.email);
+  return c.json({ ok: true });
+});
 
 adminRoutes.post('/admins', async (c) => {
   const b = await c.req.json<Record<string, unknown>>();

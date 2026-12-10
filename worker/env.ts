@@ -20,6 +20,7 @@ export interface UserRow {
   must_change_pw: number;
   last_login_at: string | null;
   created_at: string;
+  deleted_at?: string | null;
 }
 
 export interface TenantRow {

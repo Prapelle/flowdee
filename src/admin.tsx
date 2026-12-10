@@ -4,7 +4,7 @@ import { Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert, App, Button, Card, Checkbox, Col, DatePicker, Descriptions, Divider, Empty, Form, Input, InputNumber, Modal, Popconfirm, Progress, Radio, Row, Segmented, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography,
 } from 'antd';
-import { ArrowLeftOutlined, AuditOutlined, CrownOutlined, DashboardOutlined, PlusOutlined, ShopOutlined, TeamOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, AuditOutlined, DeleteOutlined, CrownOutlined, DashboardOutlined, PlusOutlined, ShopOutlined, TeamOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api } from './api';
 import { useAuth } from './auth';
@@ -526,7 +526,8 @@ function Plans() {
 
 /* ---------------- ทีม flowdee ---------------- */
 function Team() {
-  const { data, loading, reload } = useLoad<{ admins: any[] }>('/admin/admins');
+  const { data, loading, reload } = useLoad<{ admins: any[]; canDelete: boolean }>('/admin/admins');
+  const { me } = useAuth();
   const { message } = App.useApp();
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm();
@@ -551,6 +552,18 @@ function Team() {
             { title: 'ชื่อ', dataIndex: 'name' },
             { title: 'อีเมล', dataIndex: 'email' },
             { title: 'เข้าใช้ล่าสุด', dataIndex: 'last_login_at', render: fdatetime },
+            ...(data?.canDelete ? [{
+              title: '', key: 'a', align: 'right' as const,
+              render: (_: unknown, u: any) => u.id !== me?.user.id && (
+                <Popconfirm
+                  title={`ลบ ${u.name} ออกจากทีม flowdee?`} description="เข้าหลังบ้านไม่ได้อีก และหลุดจากระบบทันที กู้คืนไม่ได้"
+                  okText="ลบ" okButtonProps={{ danger: true }} cancelText="ยกเลิก"
+                  onConfirm={async () => { try { await api.del('/admin/admins/' + u.id); message.success(`ลบ ${u.name} แล้ว`); reload(); } catch (e) { message.error(errMsg(e)); } }}
+                >
+                  <Button size="small" danger icon={<DeleteOutlined />}>ลบ</Button>
+                </Popconfirm>
+              ),
+            }] : []),
           ]} />
       </Card>
       <Modal title="เพิ่มคนในทีม flowdee" open={open} onOk={add} onCancel={() => setOpen(false)} okText="สร้างบัญชี" cancelText="ยกเลิก" destroyOnClose>

@@ -119,10 +119,30 @@ export const users = {
   inTenant: (db: DB, tenantId: string, id: string) => one<UserRow>(db, 'SELECT * FROM users WHERE id = ? AND tenant_id = ?', id, tenantId),
   listTenant: (db: DB, tenantId: string) =>
     all<UserRow>(db, `SELECT * FROM users WHERE tenant_id = ? ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, created_at`, tenantId),
-  listSuper: (db: DB) => all<UserRow>(db, "SELECT * FROM users WHERE role = 'super_admin' ORDER BY created_at"),
+  listSuper: (db: DB) => all<UserRow>(db, "SELECT * FROM users WHERE role = 'super_admin' AND deleted_at IS NULL ORDER BY created_at"),
+  async softDeleteSuper(db: DB, id: string, passwordHash: string) {
+    await db.batch([
+      db.prepare('DELETE FROM sessions WHERE user_id = ? OR impersonator_id = ?').bind(id, id),
+      db.prepare('DELETE FROM push_subs WHERE user_id = ?').bind(id),
+      db.prepare("UPDATE users SET active = 0, deleted_at = ?, email = ?, password_hash = ? WHERE id = ? AND role = 'super_admin'").bind(nowIso(), `deleted.${id}@removed.flowdee`, passwordHash, id),
+    ]);
+  },
   countActive: async (db: DB, tenantId: string) =>
     (await one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM users WHERE tenant_id = ? AND active = 1', tenantId))?.n ?? 0,
-  countSuper: async (db: DB) => (await one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM users WHERE role = 'super_admin'"))?.n ?? 0,
+  /** ลบผู้ใช้: เก็บแถวไว้ให้ชื่อในงานเดิมยังแสดง ปลดอีเมลให้ใช้ใหม่ได้ และโอนลูกค้าที่รับผิดชอบ/ตรวจให้ผู้อื่น (หรือว่าง) */
+  async softDelete(db: DB, tenantId: string, id: string, transferTo: string | null, passwordHash: string) {
+    await db.batch([
+      db.prepare('UPDATE clients SET owner_id = ? WHERE tenant_id = ? AND owner_id = ?').bind(transferTo, tenantId, id),
+      db.prepare('UPDATE clients SET reviewer_id = ? WHERE tenant_id = ? AND reviewer_id = ?').bind(transferTo, tenantId, id),
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
+      db.prepare('DELETE FROM push_subs WHERE user_id = ?').bind(id),
+      db.prepare("UPDATE users SET active = 0, deleted_at = ?, email = ?, password_hash = ?, must_change_pw = 0 WHERE id = ? AND tenant_id = ?")
+        .bind(nowIso(), `deleted.${id}@removed.flowdee`, passwordHash, id, tenantId),
+    ]);
+  },
+  clientCounts: (db: DB, tenantId: string) =>
+    all<{ id: string; n: number }>(db, 'SELECT owner_id AS id, COUNT(*) AS n FROM clients WHERE tenant_id = ? AND owner_id IS NOT NULL GROUP BY owner_id', tenantId),
+  countSuper: async (db: DB) => (await one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM users WHERE role = 'super_admin' AND deleted_at IS NULL"))?.n ?? 0,
   async create(db: DB, u: { tenant_id: string | null; email: string; name: string; password_hash: string; role: string; must_change_pw: number }) {
     const id = newId('u_');
     await run(
@@ -132,8 +152,8 @@ export const users = {
     );
     return id;
   },
-  async patch(db: DB, id: string, f: { name?: string; role?: string; active?: number; password_hash?: string; must_change_pw?: number; last_login_at?: string }) {
-    const keys = (['name', 'role', 'active', 'password_hash', 'must_change_pw', 'last_login_at'] as const).filter((k) => k in f);
+  async patch(db: DB, id: string, f: { name?: string; email?: string; role?: string; active?: number; password_hash?: string; must_change_pw?: number; last_login_at?: string }) {
+    const keys = (['name', 'email', 'role', 'active', 'password_hash', 'must_change_pw', 'last_login_at'] as const).filter((k) => k in f);
     if (!keys.length) return;
     await run(db, `UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => f[k]), id);
   },

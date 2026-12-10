@@ -5,7 +5,7 @@ import {
   Alert, App, Button, Card, Col, Descriptions, Empty, Form, Input, Modal, Popconfirm, Progress, Radio, Row, Select, Space, Switch, Table, Tag, Typography, Upload,
 } from 'antd';
 import {
-  AppstoreOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ContainerOutlined, ShopOutlined, ToolOutlined, FileDoneOutlined, UserOutlined, AccountBookOutlined, CarryOutOutlined, FundOutlined, QuestionCircleOutlined, ReadOutlined, NotificationOutlined, TranslationOutlined, SafetyCertificateOutlined, SolutionOutlined, ScheduleOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
+  AppstoreOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ContainerOutlined, ShopOutlined, ToolOutlined, FileDoneOutlined, UserOutlined, AccountBookOutlined, CarryOutOutlined, FundOutlined, QuestionCircleOutlined, ReadOutlined, NotificationOutlined, TranslationOutlined, SafetyCertificateOutlined, SolutionOutlined, ScheduleOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, MailOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import { api, downloadFile } from './api';
 import { useAuth } from './auth';
@@ -275,7 +275,7 @@ function Files() {
 }
 
 /* ---------------- ผู้ใช้ ---------------- */
-interface UserItem { id: string; email: string; name: string; role: string; active: boolean; mustChangePassword: boolean; last_login_at: string | null }
+interface UserItem { id: string; email: string; name: string; role: string; active: boolean; mustChangePassword: boolean; last_login_at: string | null; clients: number }
 
 function Users() {
   const { data, loading, reload } = useLoad<{ users: UserItem[] }>('/app/users');
@@ -288,6 +288,12 @@ function Users() {
   const isOwner = me?.tenant?.role === 'owner';
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm();
+  const [emailOf, setEmailOf] = useState<UserItem | null>(null);
+  const [delOf, setDelOf] = useState<UserItem | null>(null);
+  const [emailForm] = Form.useForm();
+  const [transfer, setTransfer] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const owner = isOwner && canW;
   const active = data?.users.filter((u) => u.active).length ?? 0;
   const max = plan.data?.limits.max_users ?? 0;
 
@@ -313,6 +319,29 @@ function Users() {
       message.error(errMsg(e));
     }
   };
+  const saveEmail = async () => {
+    const v = await emailForm.validateFields();
+    setBusy(true);
+    try {
+      await api.put(`/app/users/${emailOf!.id}/email`, v);
+      message.success('เปลี่ยนอีเมลแล้ว ใช้อีเมลใหม่เข้าสู่ระบบครั้งถัดไป');
+      setEmailOf(null);
+      reload();
+    } catch (e) {
+      message.error(errMsg(e));
+    } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await api.del(`/app/users/${delOf!.id}`, { transfer_to: transfer ?? null });
+      message.success(`ลบ ${delOf!.name} แล้ว`);
+      setDelOf(null);
+      reload(); reloadMeta(); plan.reload();
+    } catch (e) {
+      message.error(errMsg(e));
+    } finally { setBusy(false); }
+  };
   const reset = async (u: UserItem) => {
     try {
       const r = await api.post(`/app/users/${u.id}/reset-password`);
@@ -330,7 +359,7 @@ function Users() {
       />
       <Card styles={{ body: { padding: 0 } }}>
         <Table
-          rowKey="id" loading={loading} dataSource={data?.users} pagination={false} scroll={{ x: 760 }}
+          rowKey="id" loading={loading} dataSource={data?.users} pagination={false} scroll={{ x: 900 }}
           columns={[
             { title: 'ชื่อ', dataIndex: 'name', render: (v: any, u: any) => <Space direction="vertical" size={0}><Typography.Text strong>{v}</Typography.Text><Typography.Text type="secondary" style={{ fontSize: 12 }}>{u.email}</Typography.Text></Space> },
             {
@@ -346,15 +375,50 @@ function Users() {
             },
             {
               title: '', key: 'a', align: 'right',
-              render: (_: unknown, u: any) => manager && (u.role !== 'owner' || isOwner) && u.id !== me?.user.id && (
-                <Popconfirm title={`รีเซ็ตรหัสผ่านของ ${u.name}?`} description="ผู้ใช้จะถูกออกจากระบบ และต้องตั้งรหัสใหม่" okText="รีเซ็ต" cancelText="ยกเลิก" onConfirm={() => reset(u)}>
-                  <Button size="small" icon={<KeyOutlined />}>รีเซ็ตรหัสผ่าน</Button>
-                </Popconfirm>
+              render: (_: unknown, u: any) => (
+                <Space size={6} wrap style={{ justifyContent: 'flex-end' }}>
+                  {owner && (
+                    <Button size="small" icon={<MailOutlined />} onClick={() => { setEmailOf(u); emailForm.setFieldsValue({ email: u.email }); }}>แก้ไขอีเมล</Button>
+                  )}
+                  {manager && (u.role !== 'owner' || isOwner) && u.id !== me?.user.id && (
+                    <Popconfirm title={`รีเซ็ตรหัสผ่านของ ${u.name}?`} description="ผู้ใช้จะถูกออกจากระบบ และต้องตั้งรหัสใหม่" okText="รีเซ็ต" cancelText="ยกเลิก" onConfirm={() => reset(u)}>
+                      <Button size="small" icon={<KeyOutlined />}>รีเซ็ตรหัสผ่าน</Button>
+                    </Popconfirm>
+                  )}
+                  {owner && u.role !== 'owner' && u.id !== me?.user.id && (
+                    <Button size="small" danger icon={<DeleteOutlined />} onClick={() => { setDelOf(u); setTransfer(undefined); }}>ลบ</Button>
+                  )}
+                </Space>
               ),
             },
           ]}
         />
       </Card>
+      <Modal title={`แก้ไขอีเมล · ${emailOf?.name ?? ''}`} open={!!emailOf} onOk={saveEmail} onCancel={() => setEmailOf(null)} okText="บันทึก" cancelText="ยกเลิก" confirmLoading={busy} destroyOnClose>
+        <Form form={emailForm} layout="vertical" requiredMark={false} onFinish={saveEmail}>
+          <Form.Item name="email" label="อีเมลใหม่ (ใช้เข้าสู่ระบบ)" rules={[{ required: true, type: 'email', message: 'กรอกอีเมลให้ถูกต้อง' }]} extra="รหัสผ่านเดิมยังใช้ได้ ผู้ใช้ต้องเข้าสู่ระบบด้วยอีเมลใหม่ครั้งถัดไป">
+            <Input autoFocus />
+          </Form.Item>
+        </Form>
+      </Modal>
+      <Modal
+        title={`ลบผู้ใช้ ${delOf?.name ?? ''}?`} open={!!delOf} onOk={remove} onCancel={() => setDelOf(null)} confirmLoading={busy} destroyOnClose
+        okText="ลบผู้ใช้" okButtonProps={{ danger: true }} cancelText="ยกเลิก"
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Typography.Paragraph style={{ margin: 0 }}>
+            {delOf?.email} จะเข้าสู่ระบบไม่ได้อีก และหายจากรายชื่อผู้ใช้ งานและบันทึกเดิมยังแสดงชื่อนี้ไว้ ใช้อีเมลนี้สร้างบัญชีใหม่ได้ภายหลัง
+          </Typography.Paragraph>
+          <div>
+            <Typography.Text>โอนลูกค้าที่รับผิดชอบ/ตรวจงาน{delOf?.clients ? ` (${delOf.clients} ราย)` : ''} ให้</Typography.Text>
+            <Select
+              aria-label="โอนงานให้" allowClear placeholder="ไม่โอน (ปล่อยว่าง)" value={transfer} onChange={setTransfer} style={{ width: '100%', marginTop: 6 }}
+              options={(data?.users ?? []).filter((x) => x.active && x.id !== delOf?.id).map((x) => ({ value: x.id, label: `${x.name} · ${roleLabel(x.role)}` }))}
+            />
+          </div>
+          <Alert type="warning" showIcon message="ลบแล้วกู้คืนไม่ได้ ถ้าแค่พักการใช้งาน ให้ปิดสวิตช์ ใช้งาน แทน" />
+        </Space>
+      </Modal>
       <Modal title="เพิ่มผู้ใช้" open={open} onOk={add} onCancel={() => setOpen(false)} okText="สร้างบัญชี" cancelText="ยกเลิก" destroyOnClose>
         <Form form={form} layout="vertical" initialValues={{ role: 'staff' }} requiredMark={false}>
           <Form.Item name="name" label="ชื่อ" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input /></Form.Item>
@@ -443,13 +507,13 @@ function Firms() {
 
 /* ---------------- บันทึกการแก้ไข ---------------- */
 const ACTION_LABEL: Record<string, string> = {
-  'auth.login': 'เข้าสู่ระบบ', 'auth.change_password': 'เปลี่ยนรหัสผ่าน', 'user.create': 'เพิ่มผู้ใช้', 'user.update': 'แก้ไขผู้ใช้', 'user.reset_password': 'รีเซ็ตรหัสผ่าน',
+  'auth.login': 'เข้าสู่ระบบ', 'auth.change_password': 'เปลี่ยนรหัสผ่าน', 'user.create': 'เพิ่มผู้ใช้', 'user.update': 'แก้ไขผู้ใช้', 'user.reset_password': 'รีเซ็ตรหัสผ่าน', 'user.email': 'เปลี่ยนอีเมลผู้ใช้', 'user.delete': 'ลบผู้ใช้',
   'firm.create': 'เพิ่ม บ.บัญชี', 'firm.update': 'แก้ไข บ.บัญชี', 'firm.delete': 'ลบ บ.บัญชี', 'file.upload': 'อัปโหลดไฟล์', 'file.delete': 'ลบไฟล์', 'data.export': 'ส่งออกข้อมูล',
   'support.grant': 'อนุญาตทีม flowdee เข้าดู', 'support.revoke': 'ยกเลิกสิทธิ์ทีม flowdee', 'support.stop': 'ทีม flowdee ออกจากการเข้าดู',
   'subscription.status': 'สถานะ Subscription เปลี่ยน', 'subscription.notice': 'แจ้งเตือนใกล้หมดอายุ',
   'admin.tenant.create': 'ทีม flowdee สร้างสำนักงาน', 'admin.tenant.update': 'ทีม flowdee แก้ไขแพ็กเกจ/วันที่', 'admin.tenant.extend': 'ต่ออายุ', 'admin.tenant.suspend': 'ทีม flowdee ระงับ', 'admin.tenant.resume': 'ทีม flowdee เปิดใช้งาน',
   'admin.tenant.cancel': 'ยกเลิก', 'admin.tenant.module': 'ทีม flowdee เปิด/ปิดโมดูล', 'admin.tenant.payment': 'บันทึกการชำระ', 'admin.tenant.reset_password': 'ทีม flowdee รีเซ็ตรหัสผ่าน', 'admin.support.start': 'ทีม flowdee เริ่มเข้าดู',
-  'admin.tenant.purge': 'ทีม flowdee ลบสำนักงานถาวร', 'admin.plan.update': 'แก้ไขแพ็กเกจ', 'admin.admin.create': 'เพิ่มทีม flowdee', 'setup.super_admin': 'ตั้งค่าระบบครั้งแรก (สร้างทีม flowdee คนแรก)',
+  'admin.tenant.purge': 'ทีม flowdee ลบสำนักงานถาวร', 'admin.plan.update': 'แก้ไขแพ็กเกจ', 'admin.admin.create': 'เพิ่มทีม flowdee', 'admin.admin.delete': 'ลบคนในทีม flowdee', 'setup.super_admin': 'ตั้งค่าระบบครั้งแรก (สร้างทีม flowdee คนแรก)',
   'client.create': 'เพิ่มบริษัทลูกค้า', 'client.update': 'แก้ไขข้อมูลลูกค้า', 'client.deactivate': 'เลิกจ้างลูกค้า', 'client.import': 'นำเข้าลูกค้าจาก Excel',
   'receipt.create': 'ออกใบรับ-ส่งเอกสาร', 'monthly.status': 'เปลี่ยนสถานะงานรายเดือน', 'series.update': 'ตั้งค่าเลขที่เอกสาร',
   'monthly.submit': 'ส่งตรวจงานภาษี', 'monthly.approve': 'อนุมัติงานภาษี', 'monthly.return': 'ตีกลับงานภาษี', 'monthly.review_reset': 'แก้ยอดหลังอนุมัติ (ต้องตรวจใหม่)',

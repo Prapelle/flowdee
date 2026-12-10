@@ -1,0 +1,34 @@
+// ทดสอบลบคนในทีม flowdee: เฉพาะ jsuparkit@gmail.com (ใช้ฐานข้อมูล local เท่านั้น)
+const BASE = process.argv[2] || 'http://127.0.0.1:8787';
+let pass = 0, failN = 0;
+const ok = (c, m, x) => { if (c) { pass++; console.log('  ✓', m); } else { failN++; console.log('  ✗', m, x !== undefined ? JSON.stringify(x).slice(0, 300) : ''); } };
+function client() { let cookie = ''; return async (method, path, body) => { const headers = { 'x-flowdee': '1', ...(cookie ? { cookie } : {}) }; if (body !== undefined) headers['content-type'] = 'application/json'; const r = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }); const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0]; return { status: r.status, data: (r.headers.get('content-type') || '').includes('json') ? await r.json() : null }; }; }
+const su = client(); await su('POST', '/api/auth/login', { email: 'admin@flowdee.test', password: 'Admin12345' });
+const st = Date.now();
+await su('POST', '/api/admin/admins', { email: 'jsuparkit@gmail.com', name: 'เจ้าของทีม', password: 'Local-Only-12345' });
+const main = client(); let r = await main('POST', '/api/auth/login', { email: 'jsuparkit@gmail.com', password: 'Local-Only-12345' });
+ok(r.status === 200, 'บัญชีหลัก (local) เข้าสู่ระบบ', r.data);
+await su('POST', '/api/admin/admins', { email: `tm${st}@t.co`, name: 'ทีมทดสอบ', password: 'Team-12345678' });
+const tm = client(); await tm('POST', '/api/auth/login', { email: `tm${st}@t.co`, password: 'Team-12345678' });
+r = await su('GET', '/api/admin/admins');
+const target = r.data.admins.find((a) => a.email === `tm${st}@t.co`);
+ok(r.data.canDelete === false, 'คนอื่นในทีมไม่มีสิทธิ์ลบ (canDelete=false)');
+r = await su('DELETE', `/api/admin/admins/${target.id}`);
+ok(r.status === 403, 'คนอื่นในทีมกดลบไม่ได้');
+r = await main('GET', '/api/admin/admins');
+ok(r.data.canDelete === true, 'jsuparkit@gmail.com มีสิทธิ์ลบ');
+const self = r.data.admins.find((a) => a.email === 'jsuparkit@gmail.com');
+r = await main('DELETE', `/api/admin/admins/${self.id}`);
+ok(r.status === 400, 'ลบตัวเองไม่ได้');
+r = await main('DELETE', `/api/admin/admins/${target.id}`);
+ok(r.status === 200, 'jsuparkit@gmail.com ลบคนในทีมได้');
+r = await tm('GET', '/api/admin/admins');
+ok(r.status === 401, 'ผู้ถูกลบหลุดจากระบบทันที');
+r = await client()('POST', '/api/auth/login', { email: `tm${st}@t.co`, password: 'Team-12345678' });
+ok(r.status === 401, 'ผู้ถูกลบเข้าสู่ระบบไม่ได้');
+r = await main('GET', '/api/admin/admins');
+ok(!r.data.admins.some((a) => a.id === target.id), 'หายจากรายชื่อทีม');
+r = await main('DELETE', `/api/admin/admins/${target.id}`);
+ok(r.status === 404, 'ลบซ้ำ = ไม่พบบัญชี');
+console.log(`\nผ่าน ${pass} / ${pass + failN}`);
+process.exit(failN ? 1 : 0);

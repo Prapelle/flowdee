@@ -29,13 +29,13 @@ r = await sc('PUT', '/api/work/docreq/settings', { day: 7, defaults: ['ใบแ
 ok(r.status === 403, 'พนักงานแก้ชุดมาตรฐานไม่ได้');
 r = await ow('PUT', '/api/work/docreq/settings', { day: 31, defaults: [] });
 ok(r.status === 400, 'วันที่เกิน 28 ถูกปฏิเสธ');
-r = await ow('PUT', '/api/work/docreq/settings', { day: 7, defaults: ['ใบแจ้งยอดธนาคาร', 'ใบกำกับภาษีซื้อ', 'ใบกำกับภาษีขาย', 'แบบประกันสังคมและสำเนาใบเสร็จ'] });
-ok(r.status === 200, 'ผู้ดูแลตั้งชุดมาตรฐาน 4 รายการ ส่งภายในวันที่ 7');
+r = await ow('PUT', '/api/work/docreq/settings', { day: 28, defaults: ['ใบแจ้งยอดธนาคาร', 'ใบกำกับภาษีซื้อ', 'ใบกำกับภาษีขาย', 'แบบประกันสังคมและสำเนาใบเสร็จ'] });
+ok(r.status === 200, 'ผู้ดูแลตั้งชุดมาตรฐาน 4 รายการ ส่งภายในวันที่ 28');
 r = await sc('PUT', `/api/work/docreq/client/${c2}`, { items: ['ใบแจ้งยอดธนาคาร', 'สต็อกสินค้าคงเหลือ'] });
 ok(r.status === 200, 'กำหนดเอกสารเฉพาะราย (มีรายการเพิ่มเอง)');
 r = await ow('GET', `/api/work/docreq?period=${P}`);
 let a = r.data.rows.find((x) => x.client_id === c1), b = r.data.rows.find((x) => x.client_id === c2);
-ok(a.required.length === 4 && !a.custom && b.custom && b.required.includes('สต็อกสินค้าคงเหลือ') && r.data.deadline.endsWith('-07'), 'ลูกค้าใช้ชุดมาตรฐาน/ชุดเฉพาะราย ถูกต้อง');
+ok(a.required.length === 4 && !a.custom && b.custom && b.required.includes('สต็อกสินค้าคงเหลือ') && r.data.deadline.endsWith('-28'), 'ลูกค้าใช้ชุดมาตรฐาน/ชุดเฉพาะราย ถูกต้อง');
 
 console.log('แจ้งเตือนให้ส่งข้อความขอ');
 r = await sc('GET', '/api/work/notifications');

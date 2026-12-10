@@ -56,7 +56,47 @@ const pub = (u: Awaited<ReturnType<typeof users.listTenant>>[number]) => ({
   id: u.id, email: u.email, name: u.name, role: u.role, active: !!u.active, mustChangePassword: !!u.must_change_pw, last_login_at: u.last_login_at, created_at: u.created_at,
 });
 
-appRoutes.get('/users', async (c) => c.json({ users: (await users.listTenant(c.env.DB, c.get('t').tenant.id)).map(pub) }));
+appRoutes.get('/users', async (c) => {
+  const t = c.get('t').tenant.id;
+  const [us, counts] = await Promise.all([users.listTenant(c.env.DB, t), users.clientCounts(c.env.DB, t)]);
+  return c.json({ users: us.filter((u) => !u.deleted_at).map((u) => ({ ...pub(u), clients: counts.find((x) => x.id === u.id)?.n ?? 0 })) });
+});
+
+/** เปลี่ยนอีเมลเข้าสู่ระบบ — เฉพาะเจ้าของสำนักงาน */
+appRoutes.put('/users/:id/email', requireRole('owner'), async (c) => {
+  const db = c.env.DB;
+  const t = c.get('t');
+  const u = await users.inTenant(db, t.tenant.id, c.req.param('id'));
+  if (!u || u.deleted_at) fail(404, 'ไม่พบผู้ใช้');
+  const email = str((await c.req.json<Record<string, unknown>>()).email, 200).toLowerCase();
+  if (!isEmail(email)) fail(400, 'อีเมลไม่ถูกต้อง');
+  if (email === u.email) return c.json({ ok: true });
+  if (await users.byEmail(db, email)) fail(409, 'อีเมลนี้มีบัญชีในระบบแล้ว');
+  await users.patch(db, u.id, { email });
+  await log(c, 'user.email', u.email, { from: u.email, to: email });
+  return c.json({ ok: true });
+});
+
+/** ลบผู้ใช้ — เฉพาะเจ้าของสำนักงาน ลบตัวเอง/เจ้าของไม่ได้ ประวัติงานเดิมยังคงชื่อไว้ */
+appRoutes.delete('/users/:id', requireRole('owner'), async (c) => {
+  const db = c.env.DB;
+  const t = c.get('t');
+  const me = c.get('session').user;
+  const u = await users.inTenant(db, t.tenant.id, c.req.param('id'));
+  if (!u || u.deleted_at) fail(404, 'ไม่พบผู้ใช้');
+  if (u.id === me.id) fail(400, 'ลบบัญชีของตัวเองไม่ได้');
+  if (u.role === 'owner') fail(400, 'ลบบัญชีเจ้าของสำนักงานไม่ได้');
+  const b = await c.req.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
+  let to: string | null = null;
+  if (b.transfer_to) {
+    const x = await users.inTenant(db, t.tenant.id, String(b.transfer_to));
+    if (!x || !x.active || x.deleted_at || x.id === u.id) fail(400, 'ผู้รับโอนงานไม่ถูกต้อง');
+    to = x.id;
+  }
+  await users.softDelete(db, t.tenant.id, u.id, to, await hashPassword(tempPassword() + tempPassword()));
+  await log(c, 'user.delete', u.email, { name: u.name, transfer_to: to });
+  return c.json({ ok: true });
+});
 
 appRoutes.post('/users', manage, async (c) => {
   const db = c.env.DB;
@@ -78,7 +118,7 @@ appRoutes.patch('/users/:id', manage, async (c) => {
   const t = c.get('t');
   const me = c.get('session').user;
   const u = await users.inTenant(db, t.tenant.id, c.req.param('id'));
-  if (!u) fail(404, 'ไม่พบผู้ใช้');
+  if (!u || u.deleted_at) fail(404, 'ไม่พบผู้ใช้');
   const b = await c.req.json<Record<string, unknown>>();
   if (u.role === 'owner' && t.role !== 'owner') fail(403, 'แก้ไขบัญชีเจ้าของสำนักงานได้เฉพาะเจ้าของ');
   const f: { name?: string; role?: string; active?: number } = {};
@@ -99,7 +139,7 @@ appRoutes.patch('/users/:id', manage, async (c) => {
 appRoutes.post('/users/:id/reset-password', manage, async (c) => {
   const t = c.get('t');
   const u = await users.inTenant(c.env.DB, t.tenant.id, c.req.param('id'));
-  if (!u) fail(404, 'ไม่พบผู้ใช้');
+  if (!u || u.deleted_at) fail(404, 'ไม่พบผู้ใช้');
   if (u.role === 'owner' && t.role !== 'owner') fail(403, 'รีเซ็ตรหัสผ่านเจ้าของได้เฉพาะเจ้าของ');
   const pw = tempPassword();
   await users.patch(c.env.DB, u.id, { password_hash: await hashPassword(pw), must_change_pw: 1 });
