@@ -42,6 +42,10 @@ ok(c3.length === 2 && c3.includes('นายสอบ หนึ่ง') && c3.in
 await p.keyboard.type('ตรวจ'); await p.waitForTimeout(200);
 const c4 = await p.locator('.ant-select-dropdown:visible .ant-select-item-option').allInnerTexts();
 ok(c4.length === 1 && c4[0] === 'นางตรวจ สอง', 'พิมพ์ค้นผู้สอบได้', c4);
+const fyPick = md.locator('.ant-picker:has(#fy_end)');
+await fyPick.click(); await p.waitForTimeout(300);
+const hdr = await p.locator('.ant-picker-dropdown:visible .ant-picker-header-view').innerText();
+ok(hdr.includes(String(new Date().getFullYear() + 543)), 'วันสิ้นรอบบัญชีเปิดที่ปีปัจจุบัน (พ.ศ.)', hdr);
 ok(errors.length === 0, 'ไม่มี error ในหน้าเว็บ', errors);
 await b.close();
 await su('POST', `/api/admin/tenants/${t.id}/cancel`); await su('POST', `/api/admin/tenants/${t.id}/purge`, { confirm: 'ทดสอบฟอร์มลูกค้า' });

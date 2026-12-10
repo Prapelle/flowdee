@@ -245,6 +245,14 @@ function Suggest({ values, value, onChange, textarea, id, ...rest }: { values: s
 }
 const distinct = (xs: (string | null | undefined)[]) => [...new Set(xs.map((x) => (x ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th'));
 
+/** วันสิ้นรอบบัญชีเก็บแค่ วัน-เดือน ใช้ปีปัจจุบันในปฏิทินเลือกวันที่ (29 ก.พ. ใช้ปีอธิกสุรทินถัดไป) */
+const fyEndDay = (mmdd: string | null | undefined) => {
+  const md = mmdd || '12-31';
+  let y = dayjs().year();
+  if (md === '02-29') while (!(y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0))) y++;
+  return dayjs(`${y}-${md}`);
+};
+
 export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: ClientRow; groupId?: string | null; onDone: (id: string) => void; onCancel: () => void }) {
   const meta = useMeta();
   const { me } = useAuth();
@@ -279,8 +287,8 @@ export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: C
     <Form
       form={form} layout="vertical" onFinish={save} autoComplete="off"
       initialValues={initial
-        ? { ...initial, fee: fromSatang(initial.fee), wht3: !!initial.wht3, fy_end: dayjs(`2000-${initial.fy_end}`), group_id: groupId ?? '' }
-        : { prefix: 'บจก.', firm_id: firm || meta?.firms[0]?.id, owner_id: me?.user.id, pay_by: 'self', wht3: true, fee: 0, fy_end: dayjs('2000-12-31'), group_id: '' }}
+        ? { ...initial, fee: fromSatang(initial.fee), wht3: !!initial.wht3, fy_end: fyEndDay(initial.fy_end), group_id: groupId ?? '' }
+        : { prefix: 'บจก.', firm_id: firm || meta?.firms[0]?.id, owner_id: me?.user.id, pay_by: 'self', wht3: true, fee: 0, fy_end: fyEndDay('12-31'), group_id: '' }}
     >
       <Row gutter={12}>
         <Col xs={24} md={8}><Form.Item name="firm_id" label="อยู่ภายใต้ บ.บัญชี" rules={[{ required: true }]} extra={watchFirm ? `ใบรับเอกสารของลูกค้ารายนี้จะใช้เลขที่ของ ${firmShort(meta, watchFirm)}` : undefined}><Select {...sel} options={meta?.firms.map((f) => ({ value: f.id, label: f.name }))} /></Form.Item></Col>
@@ -652,7 +660,7 @@ export function ClientProfile() {
         <Descriptions.Item label="ผู้ชำระภาษี">{c.pay_by === 'office' ? 'สนง.ชำระให้' : 'ลูกค้าชำระเอง'}</Descriptions.Item>
         <Descriptions.Item label="ผู้ติดต่อ">{[c.contact_name, c.contact_phone, c.contact_email].filter(Boolean).join(' · ') || '–'}</Descriptions.Item>
         <Descriptions.Item label="กลุ่ม LINE">{c.line_group || 'ยังไม่ผูก'}</Descriptions.Item>
-        <Descriptions.Item label="รอบบัญชี">สิ้นสุด {dayjs(`2000-${c.fy_end}`).format('D MMMM')}</Descriptions.Item>
+        <Descriptions.Item label="รอบบัญชี">สิ้นสุด {fyEndDay(c.fy_end).format('D MMMM')}</Descriptions.Item>
         <Descriptions.Item label={`ความคืบหน้างบปี ${data.fy + 543}`}>{y.done ? <Tag color="green">ยื่นครบแล้ว</Tag> : `${y.progress.pct}%`}</Descriptions.Item>
         {c.address && <Descriptions.Item label="ที่อยู่" span={2}>{c.address}</Descriptions.Item>}
       </Descriptions>
