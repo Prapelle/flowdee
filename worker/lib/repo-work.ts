@@ -93,8 +93,12 @@ export const clients = {
   async create(db: DB, tenantId: string, c: Partial<ClientRow>) {
     const id = newId('c_');
     const ts = nowIso();
-    await run(db, `INSERT INTO clients (id, tenant_id, ${CLIENT_FIELDS.join(', ')}, created_at, updated_at) VALUES (?, ?, ${CLIENT_FIELDS.map(() => '?').join(', ')}, ?, ?)`,
-      id, tenantId, ...CLIENT_FIELDS.map((k) => c[k] ?? (k === 'active' ? 1 : k === 'fee' || k === 'wht3' ? 0 : k === 'pay_by' ? 'self' : k === 'fy_end' ? '12-31' : null)), ts, ts);
+    await db.batch([
+      db.prepare(`INSERT INTO clients (id, tenant_id, ${CLIENT_FIELDS.join(', ')}, created_at, updated_at) VALUES (?, ?, ${CLIENT_FIELDS.map(() => '?').join(', ')}, ?, ?)`)
+        .bind(id, tenantId, ...CLIENT_FIELDS.map((k) => c[k] ?? (k === 'active' ? 1 : k === 'fee' || k === 'wht3' ? 0 : k === 'pay_by' ? 'self' : k === 'fy_end' ? '12-31' : null)), ts, ts),
+      db.prepare('INSERT INTO client_firm_history (id, tenant_id, client_id, firm_id, from_period, to_period, by_user, at) VALUES (?,?,?,?,?,NULL,NULL,?)')
+        .bind(newId('fh_'), tenantId, id, c.firm_id, ts.slice(0, 7), ts),
+    ]);
     return id;
   },
   async patch(db: DB, tenantId: string, id: string, c: Partial<ClientRow>) {
@@ -233,4 +237,20 @@ export const reads = {
 };
 
 /** ตารางของเฟส 1 สำหรับลบ Tenant และส่งออกข้อมูล */
-export const PHASE1_TABLES = ['doc_checks', 'doc_requests', 'yearly_close', 'monthly_tax', 'missing_docs', 'receipt_items', 'receipts', 'client_comments', 'clients', 'close_groups', 'doc_series', 'auditors'];
+export const PHASE1_TABLES = ['client_firm_history', 'doc_checks', 'doc_requests', 'yearly_close', 'monthly_tax', 'missing_docs', 'receipt_items', 'receipts', 'client_comments', 'clients', 'close_groups', 'doc_series', 'auditors'];
+
+/* ---------------- ประวัติ บ.บัญชี ของลูกค้า ---------------- */
+export interface FirmHistRow { id: string; tenant_id: string; client_id: string; firm_id: string; from_period: string; to_period: string | null; by_user: string | null; at: string }
+const prevPeriod = (p: string) => { const [y, m] = p.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
+export const firmHistory = {
+  forClient: (db: DB, tenantId: string, clientId: string) =>
+    all<FirmHistRow>(db, 'SELECT * FROM client_firm_history WHERE tenant_id = ? AND client_id = ? ORDER BY from_period, at', tenantId, clientId),
+  all: (db: DB, tenantId: string) => all<FirmHistRow>(db, 'SELECT * FROM client_firm_history WHERE tenant_id = ? ORDER BY from_period, at', tenantId),
+  /** ย้ายลูกค้าไป บ.บัญชีใหม่ มีผลตั้งแต่งวด from: ปิดช่วงเดิมที่เดือนก่อนหน้า แล้วเปิดช่วงใหม่ */
+  move: (db: DB, tenantId: string, clientId: string, firmId: string, from: string, byUser: string) => db.batch([
+    db.prepare('DELETE FROM client_firm_history WHERE tenant_id = ? AND client_id = ? AND from_period >= ?').bind(tenantId, clientId, from),
+    db.prepare('UPDATE client_firm_history SET to_period = ? WHERE tenant_id = ? AND client_id = ? AND (to_period IS NULL OR to_period >= ?)').bind(prevPeriod(from), tenantId, clientId, from),
+    db.prepare('INSERT INTO client_firm_history (id, tenant_id, client_id, firm_id, from_period, to_period, by_user, at) VALUES (?,?,?,?,?,NULL,?,?)')
+      .bind(newId('fh_'), tenantId, clientId, firmId, from, byUser, nowIso()),
+  ]),
+};

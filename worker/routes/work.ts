@@ -3,7 +3,7 @@ import { Hono, type Context } from 'hono';
 import { requireModule, requireRole, requireTenant, type TEnv } from '../lib/tenant';
 import { audit, files, firms, users } from '../lib/repo';
 import {
-  auditors, clients, CLIENT_FIELDS, comments, groups, missing, monthly, MONTHLY_EDITABLE, reads, receipts, series, yearly,
+  auditors, clients, CLIENT_FIELDS, comments, firmHistory, groups, missing, monthly, MONTHLY_EDITABLE, reads, receipts, series, yearly,
   type ClientRow, type GroupRow, type MonthlyRow, type ReceiptItem, type YearlyRow,
 } from '../lib/repo-work';
 import { clientIp, fail, intOrNull, isEmail, isYmd, nowIso, optStr, str } from '../lib/util';
@@ -250,9 +250,13 @@ workRoutes.get('/clients', requireModule('M2'), async (c) => {
   const qp = c.req.query('period');
   if (qp && !isPeriod(qp)) fail(400, 'งวดไม่ถูกต้อง');
   const period = qp || defaultPeriod(today);
-  const [list, miss, mon, ys, gs] = await Promise.all([
-    clients.list(db, t, c.req.query('all') === '1', firmQ(c)), missing.openCounts(db, t), monthly.forPeriod(db, t, period), yearly.forYear(db, t, fy), groups.list(db, t, fy),
+  const was = c.req.query('was') || null; // ลูกค้าที่เคยอยู่ บ.บัญชีนี้ (ไม่สนตัวกรอง บ.บัญชีด้านบน)
+  const [all, miss, mon, ys, gs, fh] = await Promise.all([
+    clients.list(db, t, c.req.query('all') === '1', was ? null : firmQ(c)), missing.openCounts(db, t), monthly.forPeriod(db, t, period), yearly.forYear(db, t, fy), groups.list(db, t, fy), firmHistory.all(db, t),
   ]);
+  const past = new Map<string, Set<string>>();
+  for (const h of fh) if (h.to_period) { if (!past.has(h.client_id)) past.set(h.client_id, new Set()); past.get(h.client_id)!.add(h.firm_id); }
+  const list = was ? all.filter((x) => past.get(x.id)?.has(was) && x.firm_id !== was) : all;
   const mc = new Map(miss.map((m) => [m.client_id, m.n]));
   const mBy = new Map(mon.map((m) => [m.client_id, m]));
   const yBy = new Map(ys.map((y) => [y.client_id, y]));
@@ -261,7 +265,7 @@ workRoutes.get('/clients', requireModule('M2'), async (c) => {
     period, defaultPeriod: defaultPeriod(today), fy, limit: c.get('t').limits.max_clients,
     clients: list.map((x) => {
       const y = yBy.get(x.id), g = y?.group_id ? gBy.get(y.group_id) : null, ysum = yearSummary(x, fy, y, g, today);
-      return { ...x, missing: mc.get(x.id) ?? 0, group: g ? { id: g.id, name: g.name } : null, monthly_status: mBy.get(x.id)?.status ?? 'รอเอกสาร', year: { started: ysum.started, pct: ysum.progress.pct, done: ysum.done } };
+      return { ...x, past_firms: [...(past.get(x.id) ?? [])].filter((f) => f !== x.firm_id), missing: mc.get(x.id) ?? 0, group: g ? { id: g.id, name: g.name } : null, monthly_status: mBy.get(x.id)?.status ?? 'รอเอกสาร', year: { started: ysum.started, pct: ysum.progress.pct, done: ysum.done } };
     }),
   });
 });
@@ -335,9 +339,9 @@ workRoutes.get('/clients/:id', requireModule('M2'), async (c) => {
   const db = c.env.DB, t = tid(c), today = todayTH();
   const cl = await mustClient(c, c.req.param('id'));
   const fy = defaultFy(today);
-  const [cms, rcs, mis, mon, yr, clientFiles, commentFiles, gs] = await Promise.all([
+  const [cms, rcs, mis, mon, yr, clientFiles, commentFiles, gs, fh] = await Promise.all([
     comments.forClient(db, t, cl.id), receipts.list(db, t, { clientId: cl.id, limit: 100 }), missing.list(db, t, cl.id), monthly.forClient(db, t, cl.id), yearly.get(db, t, cl.id, fy),
-    files.forRef(db, t, 'client', [cl.id]), comments.files(db, t, cl.id), groups.list(db, t, fy),
+    files.forRef(db, t, 'client', [cl.id]), comments.files(db, t, cl.id), groups.list(db, t, fy), firmHistory.forClient(db, t, cl.id),
   ]);
   const grp = yr?.group_id ? gs.find((g) => g.id === yr.group_id) ?? null : null;
   return c.json({
@@ -348,6 +352,7 @@ workRoutes.get('/clients/:id', requireModule('M2'), async (c) => {
     monthly: mon.map((m) => ({ ...m, calc: monthlyCalc(m, cl) })),
     yearly: { ...yearSummary(cl, fy, yr, grp, today), group: grp },
     groups: gs.map((g) => ({ id: g.id, name: g.name })),
+    firmHistory: fh.map((h) => ({ firm_id: h.firm_id, from: h.from_period, to: h.to_period, by: h.by_user, at: h.at })),
     fy, period: defaultPeriod(today),
   });
 });
@@ -361,9 +366,23 @@ workRoutes.patch('/clients/:id', requireModule('M2'), async (c) => {
     const t = c.get('t');
     if ((await clients.countActive(c.env.DB, t.tenant.id)) >= t.limits.max_clients) fail(403, `จำนวนบริษัทลูกค้าครบโควต้า ${t.limits.max_clients} รายแล้ว`, 'quota');
   }
+  let firmFrom: string | null = null;
+  if (o.firm_id && o.firm_id !== cl.firm_id) {
+    firmFrom = (b.firm_from as string | undefined) || todayTH().slice(0, 7);
+    if (!isPeriod(firmFrom)) fail(400, 'งวดที่มีผลไม่ถูกต้อง');
+    const hist = await firmHistory.forClient(c.env.DB, tid(c), cl.id);
+    const first = hist[0]?.from_period;
+    if (first && firmFrom <= first) {
+      // เลือก บ.บัญชีผิดตั้งแต่แรก (ยังไม่เคยย้าย) = แก้ไข ไม่นับเป็นการย้าย
+      if (hist.length > 1) fail(400, `งวดที่มีผลต้องหลัง ${periodLabel(first)} (เดือนแรกในประวัติ บ.บัญชี)`);
+      await c.env.DB.prepare('UPDATE client_firm_history SET firm_id = ? WHERE id = ? AND tenant_id = ?').bind(o.firm_id, hist[0].id, tid(c)).run();
+      firmFrom = null;
+    }
+  }
   await clients.patch(c.env.DB, tid(c), cl.id, o);
+  if (firmFrom) await firmHistory.move(c.env.DB, tid(c), cl.id, o.firm_id!, firmFrom, (c.get('session').user.name || c.get('session').user.email));
   const changed = CLIENT_FIELDS.filter((k) => k in o && o[k] !== cl[k]);
-  if (changed.length) await log(c, o.active === 0 && cl.active ? 'client.deactivate' : 'client.update', clientName(cl), { fields: changed });
+  if (changed.length) await log(c, o.active === 0 && cl.active ? 'client.deactivate' : 'client.update', clientName(cl), firmFrom ? { fields: changed, from: (await firms.get(c.env.DB, tid(c), cl.firm_id))?.name ?? cl.firm_id, to: (await firms.get(c.env.DB, tid(c), o.firm_id!))?.name ?? o.firm_id, period: firmFrom } : { fields: changed });
   return c.json({ ok: true });
 });
 

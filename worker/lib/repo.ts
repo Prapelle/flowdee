@@ -266,6 +266,7 @@ export async function tenantDump(db: DB, tenantId: string) {
     payments: await q('SELECT * FROM payments WHERE tenant_id = ?'),
     audit_logs: await q('SELECT * FROM audit_logs WHERE tenant_id = ? ORDER BY created_at'),
     clients: await q('SELECT * FROM clients WHERE tenant_id = ?'),
+    client_firm_history: await q('SELECT * FROM client_firm_history WHERE tenant_id = ? ORDER BY client_id, from_period'),
     client_comments: await q('SELECT * FROM client_comments WHERE tenant_id = ?'),
     receipts: await q('SELECT * FROM receipts WHERE tenant_id = ?'),
     receipt_items: await q('SELECT * FROM receipt_items WHERE tenant_id = ?'),

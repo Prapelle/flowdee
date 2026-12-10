@@ -228,7 +228,7 @@ const fyEndLabel = (v: string | null | undefined) => { const x = v || '12-31'; r
 export interface ClientRow {
   id: string; firm_id: string; prefix: string; name: string; tax_id: string | null; branch: string | null; owner_id: string | null; reviewer_id: string | null; auditor_id: string | null; bookkeeper_id: string | null;
   fee: number; wht3: number; pay_by: string; fy_end: string; contact_name: string | null; contact_phone: string | null; contact_email: string | null;
-  line_group: string | null; address: string | null; note: string | null; active: number; missing?: number;
+  line_group: string | null; address: string | null; note: string | null; active: number; missing?: number; past_firms?: string[];
   group?: { id: string; name: string } | null; monthly_status?: string; year?: { started: boolean; pct: number; done: boolean };
 }
 
@@ -273,7 +273,9 @@ export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: C
     setSaving(true);
     try {
       const { group_id, ...rest } = v;
-      const body = { ...rest, owner_id: v.owner_id ?? null, reviewer_id: v.reviewer_id ?? null, auditor_id: v.auditor_id ?? null, bookkeeper_id: v.bookkeeper_id ?? null, fee: toSatang(v.fee), fy_end: v.fy_end ? v.fy_end.format('MM-DD') : '12-31' };
+      const { firm_from, ...rest2 } = rest;
+      const moved = !!initial?.id && v.firm_id !== initial.firm_id;
+      const body = { ...rest2, ...(moved ? { firm_from: (firm_from ?? dayjs()).format('YYYY-MM') } : {}), owner_id: v.owner_id ?? null, reviewer_id: v.reviewer_id ?? null, auditor_id: v.auditor_id ?? null, bookkeeper_id: v.bookkeeper_id ?? null, fee: toSatang(v.fee), fy_end: v.fy_end ? v.fy_end.format('MM-DD') : '12-31' };
       let id = initial?.id;
       if (id) await api.patch(`/work/clients/${id}`, body);
       else id = (await api.post('/work/clients', body)).id as string;
@@ -291,7 +293,12 @@ export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: C
         : { prefix: 'บจก.', firm_id: firm || meta?.firms[0]?.id, owner_id: me?.user.id, pay_by: 'self', wht3: true, fee: 0, fy_end: fyEndDay('12-31'), group_id: '' }}
     >
       <Row gutter={12}>
-        <Col xs={24} md={8}><Form.Item name="firm_id" label="อยู่ภายใต้ บ.บัญชี" rules={[{ required: true }]} extra={watchFirm ? `ใบรับเอกสารของลูกค้ารายนี้จะใช้เลขที่ของ ${firmShort(meta, watchFirm)}` : undefined}><Select {...sel} options={meta?.firms.map((f) => ({ value: f.id, label: f.name }))} /></Form.Item></Col>
+        <Col xs={24} md={8}><Form.Item name="firm_id" label="อยู่ภายใต้ บ.บัญชี" rules={[{ required: true }]} extra={watchFirm ? (initial?.id && watchFirm !== initial.firm_id ? `ย้ายจาก ${firmShort(meta, initial.firm_id)} → ${firmShort(meta, watchFirm)} (เอกสารที่ออกแล้วยังเป็นของ บ.บัญชีเดิม)` : `ใบรับเอกสารของลูกค้ารายนี้จะใช้เลขที่ของ ${firmShort(meta, watchFirm)}`) : undefined}><Select {...sel} options={meta?.firms.map((f) => ({ value: f.id, label: f.name }))} /></Form.Item></Col>
+        {initial?.id && watchFirm && watchFirm !== initial.firm_id && (
+          <Col xs={24} md={6}><Form.Item name="firm_from" label="ย้าย บ.บัญชี มีผลตั้งแต่งวด" initialValue={dayjs().startOf('month')} rules={[{ required: true, message: 'เลือกงวด' }]} extra="งวดก่อนหน้านี้นับเป็นของ บ.บัญชีเดิม">
+            <DatePicker picker="month" format="MMMM BBBB" style={{ width: '100%' }} allowClear={false} />
+          </Form.Item></Col>
+        )}
         <Col xs={8} md={4}><Form.Item name="prefix" label="ประเภท" rules={[{ required: true }]}><Select {...sel} options={CLIENT_PREFIXES.map((p) => ({ value: p, label: p }))} /></Form.Item></Col>
         <Col xs={16} md={12}><Form.Item name="name" label="ชื่อบริษัท / ชื่อลูกค้า" rules={[{ required: true, message: 'กรอกชื่อ' }]} extra={dup ? <Typography.Text type="warning">มีลูกค้าชื่อนี้ในรายชื่อแล้ว ({clientName(dup)})</Typography.Text> : undefined}><Suggest values={sug('name')} maxLength={200} placeholder="พิมพ์เพื่อค้นจากรายชื่อลูกค้า" /></Form.Item></Col>
         <Col xs={14} md={6}><Form.Item name="tax_id" label="เลขนิติบุคคล / เลขผู้เสียภาษี" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]}><Input maxLength={13} inputMode="numeric" autoComplete={NO_AUTOFILL} /></Form.Item></Col>
@@ -393,7 +400,8 @@ export function Clients() {
   const [sp, setSp] = useSearchParams();
   const [showAll, setShowAll] = useState(false);
   const [period, setPeriod] = useState<string | null>(null);
-  const qs = [showAll ? 'all=1' : '', period ? `period=${period}` : ''].filter(Boolean).join('&');
+  const [wasQ, setWasQ] = useState<string | undefined>();
+  const qs = [showAll ? 'all=1' : '', period ? `period=${period}` : '', wasQ ? `was=${wasQ}` : ''].filter(Boolean).join('&');
   const { data, loading, reload } = useLoad<{ clients: ClientRow[]; limit: number; period: string; defaultPeriod: string; fy: number }>(useFirmPath(`/work/clients${qs ? '?' + qs : ''}`));
   const [q, setQ] = useState('');
   const [owner, setOwner] = useState<string | undefined>();
@@ -401,6 +409,7 @@ export function Clients() {
   const [aud, setAud] = useState<string | undefined>();
   const [bk, setBk] = useState<string | undefined>();
   const [grp, setGrp] = useState<string | undefined>();
+  const was = wasQ, setWas = setWasQ;
   const [cycle, setCycle] = useState<'all' | 'normal' | 'off'>('all');
   const [adding, setAdding] = useState(false);
   const canWrite = useCanWrite();
@@ -412,7 +421,7 @@ export function Clients() {
   const match = (v: string | null | undefined, f?: string) => !f || (f === NONE ? !v : v === f);
   const base = (data?.clients ?? []).filter((c) => (!q || `${clientName(c)} ${c.tax_id ?? ''} ${c.contact_name ?? ''}`.toLowerCase().includes(q.toLowerCase()))
     && match(c.owner_id, owner) && (!ptype || c.prefix === ptype) && match(c.auditor_id, aud) && match(c.bookkeeper_id, bk) && match(c.group?.id, grp));
-  const filtered = !!(owner || ptype || aud || bk || grp);
+  const filtered = !!(owner || ptype || aud || bk || grp || was);
   const groupOpts = [...new Map((data?.clients ?? []).filter((c) => c.group).map((c) => [c.group!.id, c.group!.name])).entries()].map(([value, label]) => ({ value, label }));
   const userOpts = activeUsers(meta).map((u) => ({ value: u.id, label: u.name }));
   const list = base.filter((c) => cycle === 'all' || (cycle === 'normal' ? isNormal(c) : !isNormal(c)));
@@ -474,7 +483,8 @@ export function Clients() {
             options={[...userOpts, { value: NONE, label: 'ยังไม่ระบุ' }]} />
           <Select aria-label="รอบปิดงบ" placeholder={data ? `รอบปิดงบ ${data.fy + 543} ทั้งหมด` : 'รอบปิดงบทั้งหมด'} allowClear style={{ width: 180 }} value={grp} onChange={setGrp}
             options={[...groupOpts, { value: NONE, label: 'ยังไม่เลือกรอบ' }]} />
-          {filtered && <Button type="link" onClick={() => { setPtype(undefined); setAud(undefined); setOwner(undefined); setBk(undefined); setGrp(undefined); }}>ล้างตัวกรอง</Button>}
+          {(meta?.firms.length ?? 0) > 1 && <Select aria-label="เคยอยู่ บ.บัญชี" placeholder="เคยอยู่ บ.บัญชี (ย้ายออกแล้ว)" allowClear style={{ width: 220 }} value={was} onChange={setWas} options={meta?.firms.map((f) => ({ value: f.id, label: `เคยอยู่ ${f.short_name || f.name}` }))} />}
+          {filtered && <Button type="link" onClick={() => { setPtype(undefined); setAud(undefined); setOwner(undefined); setBk(undefined); setGrp(undefined); setWas(undefined); }}>ล้างตัวกรอง</Button>}
         </Space>
       </Card>
       {!screens.md ? (
@@ -505,7 +515,10 @@ export function Clients() {
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>{c.tax_id ?? 'ไม่มีเลขผู้เสียภาษี'}{c.active ? '' : ' · เลิกจ้างแล้ว'}</Typography.Text>
               </Space>
             ) },
-            ...((meta?.firms.length ?? 0) > 1 ? [{ title: 'บ.บัญชี', key: 'firm', render: (_: unknown, c: ClientRow) => <Tag>{firmShort(meta, c.firm_id)}</Tag> }] : []),
+            ...((meta?.firms.length ?? 0) > 1 ? [{ title: 'บ.บัญชี', key: 'firm', render: (_: unknown, c: ClientRow) => (
+              <Space direction="vertical" size={2}><Tag style={{ marginInlineEnd: 0 }}>{firmShort(meta, c.firm_id)}</Tag>
+                {!!c.past_firms?.length && <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>เคยอยู่ {c.past_firms.map((f) => firmShort(meta, f) || 'บ.บัญชีที่ลบแล้ว').join(', ')}</Typography.Text>}</Space>
+            ) }] : []),
             { title: 'ผู้ปฏิบัติงาน', key: 'owner', render: (_: unknown, c: ClientRow) => userName(meta, c.owner_id) },
             { title: 'ผู้สอบ', key: 'aud', render: (_: unknown, c: ClientRow) => meta?.auditors.find((a) => a.id === c.auditor_id)?.name ?? '–' },
             { title: 'ผู้ทำบัญชี', key: 'bk', render: (_: unknown, c: ClientRow) => (c.bookkeeper_id ? userName(meta, c.bookkeeper_id) : '–') },
@@ -674,6 +687,18 @@ export function ClientProfile() {
     <Card style={{ marginBottom: 16 }}>
       <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }}>
         <Descriptions.Item label="อยู่ภายใต้ บ.บัญชี">{meta?.firms.find((f) => f.id === c.firm_id)?.name ?? '–'}</Descriptions.Item>
+        {(data.firmHistory?.length ?? 0) > 1 && (
+          <Descriptions.Item label="ประวัติ บ.บัญชี" span={2}>
+            <Space size={[4, 4]} wrap>
+              {data.firmHistory.map((h: any, i: number) => (
+                <span key={i}>{i > 0 && <Typography.Text type="secondary"> → </Typography.Text>}
+                  <Tag color={h.to ? 'default' : 'green'} style={{ marginInlineEnd: 0 }}>{firmShort(meta, h.firm_id) || 'บ.บัญชีที่ลบแล้ว'}</Tag>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}> {periodLabel(h.from)} – {h.to ? periodLabel(h.to) : 'ปัจจุบัน'}</Typography.Text>
+                </span>
+              ))}
+            </Space>
+          </Descriptions.Item>
+        )}
         <Descriptions.Item label="ผู้รับผิดชอบ (ผู้ทำ)">{c.owner_id ? userName(meta, c.owner_id) : '–'}</Descriptions.Item>
         <Descriptions.Item label="ผู้ตรวจงาน">{c.reviewer_id ? userName(meta, c.reviewer_id) : <Typography.Text type="secondary">ผู้ดูแลสำนักงาน</Typography.Text>}</Descriptions.Item>
         <Descriptions.Item label={`ผู้ปิดงบ ${data.fy + 543}`}>{y.closer_id ? userName(meta, y.closer_id) : <Typography.Text type="secondary">ยังไม่กำหนด</Typography.Text>}</Descriptions.Item>
