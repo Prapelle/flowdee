@@ -2,7 +2,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  Alert, App, Badge, Grid, Button, Card, Checkbox, Col, DatePicker, Descriptions, Empty, Form, Input, InputNumber, List, Modal, Popover, Progress, Row, Segmented, Select, Space,
+  Alert, App, AutoComplete, Badge, Grid, Button, Card, Checkbox, Col, DatePicker, Descriptions, Empty, Form, Input, InputNumber, List, Modal, Popover, Progress, Row, Segmented, Select, Space,
   Statistic, Switch, Table, Tabs, Tag, Timeline, Typography, Upload,
 } from 'antd';
 import { BellOutlined, CalendarOutlined, CheckOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, ImportOutlined, PaperClipOutlined, PlusOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
@@ -232,6 +232,19 @@ export interface ClientRow {
   group?: { id: string; name: string } | null; monthly_status?: string; year?: { started: boolean; pct: number; done: boolean };
 }
 
+/** ปิดประวัติที่เบราว์เซอร์จำไว้ (ซึ่งปนข้อมูลจากช่องอื่น) แล้วแนะนำเฉพาะค่าจากช่องเดียวกันของลูกค้าที่มีอยู่ */
+const NO_AUTOFILL = 'flowdee-off';
+function Suggest({ values, value, onChange, textarea, id, ...rest }: { values: string[]; value?: string; onChange?: (v: string) => void; textarea?: boolean; id?: string; [k: string]: unknown }) {
+  const q = (value ?? '').trim().toLowerCase();
+  const options = values.filter((v) => v && v !== value && (!q || v.toLowerCase().includes(q))).slice(0, 8).map((v) => ({ value: v, label: v }));
+  return (
+    <AutoComplete id={id} {...({ autoComplete: NO_AUTOFILL } as object)} value={value} onChange={onChange} options={options} style={{ width: '100%' }} popupMatchSelectWidth={textarea ? true : 320}>
+      {textarea ? <Input.TextArea autoSize={{ minRows: 2 }} autoComplete={NO_AUTOFILL} {...rest} /> : <Input autoComplete={NO_AUTOFILL} {...rest} />}
+    </AutoComplete>
+  );
+}
+const distinct = (xs: (string | null | undefined)[]) => [...new Set(xs.map((x) => (x ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th'));
+
 export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: ClientRow; groupId?: string | null; onDone: (id: string) => void; onCancel: () => void }) {
   const meta = useMeta();
   const { me } = useAuth();
@@ -242,6 +255,12 @@ export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: C
   const m5 = useModule('M5');
   const fy = m5 ? meta?.defaultFy : undefined;
   const groups = useLoad<{ groups: { id: string; name: string }[] }>(fy ? `/work/groups?fy=${fy}` : null);
+  const all = useLoad<{ clients: ClientRow[] }>('/work/clients?all=1');
+  const others = (all.data?.clients ?? []).filter((c) => c.id !== initial?.id);
+  const sug = (k: keyof ClientRow) => distinct(others.map((c) => c[k] as string | null));
+  const watchName = Form.useWatch('name', form);
+  const dup = watchName && others.find((c) => c.name.trim() === String(watchName).trim());
+  const sel = { autoComplete: NO_AUTOFILL, showSearch: true, optionFilterProp: 'label' } as const;
   const save = async (v: any) => {
     setSaving(true);
     try {
@@ -258,30 +277,30 @@ export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: C
   const watchFirm = Form.useWatch('firm_id', form);
   return (
     <Form
-      form={form} layout="vertical" onFinish={save}
+      form={form} layout="vertical" onFinish={save} autoComplete="off"
       initialValues={initial
         ? { ...initial, fee: fromSatang(initial.fee), wht3: !!initial.wht3, fy_end: dayjs(`2000-${initial.fy_end}`), group_id: groupId ?? '' }
         : { prefix: 'บจก.', firm_id: firm || meta?.firms[0]?.id, owner_id: me?.user.id, pay_by: 'self', wht3: true, fee: 0, fy_end: dayjs('2000-12-31'), group_id: '' }}
     >
       <Row gutter={12}>
-        <Col xs={24} md={8}><Form.Item name="firm_id" label="อยู่ภายใต้ บ.บัญชี" rules={[{ required: true }]} extra={watchFirm ? `ใบรับเอกสารของลูกค้ารายนี้จะใช้เลขที่ของ ${firmShort(meta, watchFirm)}` : undefined}><Select options={meta?.firms.map((f) => ({ value: f.id, label: f.name }))} /></Form.Item></Col>
-        <Col xs={8} md={4}><Form.Item name="prefix" label="ประเภท" rules={[{ required: true }]}><Select options={CLIENT_PREFIXES.map((p) => ({ value: p, label: p }))} /></Form.Item></Col>
-        <Col xs={16} md={12}><Form.Item name="name" label="ชื่อบริษัท / ชื่อลูกค้า" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input maxLength={200} /></Form.Item></Col>
-        <Col xs={14} md={6}><Form.Item name="tax_id" label="เลขนิติบุคคล / เลขผู้เสียภาษี" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]}><Input maxLength={13} inputMode="numeric" /></Form.Item></Col>
-        <Col xs={10} md={3}><Form.Item name="branch" label="สาขา"><Input placeholder="สนญ." /></Form.Item></Col>
-        <Col xs={12} md={5}><Form.Item name="owner_id" label="ผู้รับผิดชอบ (ผู้ทำ)"><Select allowClear options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
-        <Col xs={12} md={5}><Form.Item name="reviewer_id" label="ผู้ตรวจงาน" tooltip="ตรวจงานภาษีก่อนยื่น ถ้าไม่เลือก ผู้ดูแลสำนักงานเป็นผู้ตรวจ"><Select allowClear placeholder="ผู้ดูแลสำนักงาน" options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
-        <Col xs={12} md={5}><Form.Item name="auditor_id" label="ผู้สอบบัญชี"><Select allowClear placeholder="ไม่มี" options={meta?.auditors.filter((a) => a.active || a.id === initial?.auditor_id).map((a) => ({ value: a.id, label: a.name }))} /></Form.Item></Col>
-        <Col xs={12} md={5}><Form.Item name="group_id" label={fy ? `รอบปิดงบ (งบปี ${fy + 543})` : 'รอบปิดงบ'}><Select options={[{ value: '', label: 'ยังไม่เลือก' }, ...(groups.data?.groups ?? []).map((g) => ({ value: g.id, label: g.name }))]} /></Form.Item></Col>
+        <Col xs={24} md={8}><Form.Item name="firm_id" label="อยู่ภายใต้ บ.บัญชี" rules={[{ required: true }]} extra={watchFirm ? `ใบรับเอกสารของลูกค้ารายนี้จะใช้เลขที่ของ ${firmShort(meta, watchFirm)}` : undefined}><Select {...sel} options={meta?.firms.map((f) => ({ value: f.id, label: f.name }))} /></Form.Item></Col>
+        <Col xs={8} md={4}><Form.Item name="prefix" label="ประเภท" rules={[{ required: true }]}><Select {...sel} options={CLIENT_PREFIXES.map((p) => ({ value: p, label: p }))} /></Form.Item></Col>
+        <Col xs={16} md={12}><Form.Item name="name" label="ชื่อบริษัท / ชื่อลูกค้า" rules={[{ required: true, message: 'กรอกชื่อ' }]} extra={dup ? <Typography.Text type="warning">มีลูกค้าชื่อนี้ในรายชื่อแล้ว ({clientName(dup)})</Typography.Text> : undefined}><Suggest values={sug('name')} maxLength={200} placeholder="พิมพ์เพื่อค้นจากรายชื่อลูกค้า" /></Form.Item></Col>
+        <Col xs={14} md={6}><Form.Item name="tax_id" label="เลขนิติบุคคล / เลขผู้เสียภาษี" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]}><Input maxLength={13} inputMode="numeric" autoComplete={NO_AUTOFILL} /></Form.Item></Col>
+        <Col xs={10} md={3}><Form.Item name="branch" label="สาขา"><Suggest values={distinct(['สนญ.', ...sug('branch')])} placeholder="สนญ." /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="owner_id" label="ผู้รับผิดชอบ (ผู้ทำ)"><Select {...sel} allowClear options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="reviewer_id" label="ผู้ตรวจงาน" tooltip="ตรวจงานภาษีก่อนยื่น ถ้าไม่เลือก ผู้ดูแลสำนักงานเป็นผู้ตรวจ"><Select {...sel} allowClear placeholder="ผู้ดูแลสำนักงาน" options={activeUsers(meta).map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="auditor_id" label="ผู้สอบบัญชี"><Select {...sel} allowClear placeholder="พิมพ์เพื่อค้นผู้สอบบัญชี" notFoundContent="ไม่พบผู้สอบ (เพิ่มได้ที่ ตั้งค่างานบัญชี → ผู้สอบบัญชี)" options={meta?.auditors.filter((a) => a.active || a.id === initial?.auditor_id).map((a) => ({ value: a.id, label: a.name }))} /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="group_id" label={fy ? `รอบปิดงบ (งบปี ${fy + 543})` : 'รอบปิดงบ'}><Select {...sel} options={[{ value: '', label: 'ยังไม่เลือก' }, ...(groups.data?.groups ?? []).map((g) => ({ value: g.id, label: g.name }))]} /></Form.Item></Col>
         <Col xs={12} md={5}><Form.Item name="fee" label="ค่าบริการทำบัญชี/เดือน (บาท)"><InputNumber min={0} step={100} style={{ width: '100%' }} /></Form.Item></Col>
         <Col xs={12} md={5}><Form.Item name="wht3" label="ลูกค้าหัก ณ ที่จ่าย 3%" valuePropName="checked"><Switch checkedChildren="หัก" unCheckedChildren="ไม่หัก" /></Form.Item></Col>
-        <Col xs={12} md={5}><Form.Item name="pay_by" label="ผู้ชำระภาษี"><Select options={[{ value: 'self', label: 'ลูกค้าชำระเอง' }, { value: 'office', label: 'สนง.ชำระให้' }]} /></Form.Item></Col>
+        <Col xs={12} md={5}><Form.Item name="pay_by" label="ผู้ชำระภาษี"><Select {...sel} options={[{ value: 'self', label: 'ลูกค้าชำระเอง' }, { value: 'office', label: 'สนง.ชำระให้' }]} /></Form.Item></Col>
         <Col xs={12} md={4}><Form.Item name="fy_end" label="วันสิ้นรอบบัญชี"><DatePicker format="D MMMM" style={{ width: '100%' }} allowClear={false} /></Form.Item></Col>
-        <Col xs={12} md={6}><Form.Item name="contact_name" label="ผู้ติดต่อ"><Input /></Form.Item></Col>
-        <Col xs={12} md={6}><Form.Item name="contact_phone" label="โทรศัพท์"><Input inputMode="tel" /></Form.Item></Col>
-        <Col xs={12} md={6}><Form.Item name="contact_email" label="อีเมล" rules={[{ type: 'email', message: 'อีเมลไม่ถูกต้อง' }]}><Input /></Form.Item></Col>
-        <Col xs={12} md={6}><Form.Item name="line_group" label="กลุ่ม LINE"><Input placeholder="ชื่อกลุ่ม LINE ของลูกค้า" /></Form.Item></Col>
-        <Col xs={24}><Form.Item name="address" label="ที่อยู่"><Input.TextArea autoSize={{ minRows: 2 }} /></Form.Item></Col>
+        <Col xs={12} md={6}><Form.Item name="contact_name" label="ผู้ติดต่อ"><Suggest values={sug('contact_name')} /></Form.Item></Col>
+        <Col xs={12} md={6}><Form.Item name="contact_phone" label="โทรศัพท์"><Suggest values={sug('contact_phone')} inputMode="tel" /></Form.Item></Col>
+        <Col xs={12} md={6}><Form.Item name="contact_email" label="อีเมล" rules={[{ type: 'email', message: 'อีเมลไม่ถูกต้อง' }]}><Suggest values={sug('contact_email')} inputMode="email" /></Form.Item></Col>
+        <Col xs={12} md={6}><Form.Item name="line_group" label="กลุ่ม LINE"><Suggest values={sug('line_group')} placeholder="ชื่อกลุ่ม LINE ของลูกค้า" /></Form.Item></Col>
+        <Col xs={24}><Form.Item name="address" label="ที่อยู่"><Suggest textarea values={sug('address')} /></Form.Item></Col>
       </Row>
       <Space><Button type="primary" htmlType="submit" loading={saving}>{initial ? 'บันทึก' : 'สร้าง Profile'}</Button><Button onClick={onCancel}>ยกเลิก</Button></Space>
     </Form>
@@ -880,13 +899,13 @@ export function Settings() {
       <FormModal width={680} open={!!editA} title={editA?.id ? 'แก้ไขผู้สอบบัญชี' : 'เพิ่มผู้สอบบัญชี'} onCancel={() => setEditA(null)} onFinish={saveA}
         initialValues={editA?.id ? { ...editA, active: !!editA.active } : { active: true }}>
         <Row gutter={12}>
-          <Col xs={24} md={12}><Form.Item name="name" label="ชื่อ-นามสกุล" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="license_no" label="เลขทะเบียนผู้สอบบัญชี"><Input /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="id_card" label="เลขบัตรประชาชน" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]} normalize={(v: string) => v?.replace(/[^\d]/g, '')}><Input inputMode="numeric" maxLength={20} /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="phone" label="เบอร์โทร"><Input inputMode="tel" /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="company" label="บริษัท (สำนักงานสอบบัญชี)"><Input /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="company_tax_id" label="เลขทะเบียนนิติบุคคล" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]} normalize={(v: string) => v?.replace(/[^\d]/g, '')}><Input inputMode="numeric" maxLength={20} /></Form.Item></Col>
-          <Col span={24}><Form.Item name="address" label="ที่อยู่"><Input.TextArea rows={2} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="name" label="ชื่อ-นามสกุล" rules={[{ required: true, message: 'กรอกชื่อ' }]}><Input autoComplete={NO_AUTOFILL} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="license_no" label="เลขทะเบียนผู้สอบบัญชี"><Input autoComplete={NO_AUTOFILL} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="id_card" label="เลขบัตรประชาชน" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]} normalize={(v: string) => v?.replace(/[^\d]/g, '')}><Input inputMode="numeric" maxLength={20} autoComplete={NO_AUTOFILL} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="phone" label="เบอร์โทร"><Input inputMode="tel" autoComplete={NO_AUTOFILL} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="company" label="บริษัท (สำนักงานสอบบัญชี)"><Input autoComplete={NO_AUTOFILL} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="company_tax_id" label="เลขทะเบียนนิติบุคคล" rules={[{ pattern: /^\d{13}$/, message: 'ตัวเลข 13 หลัก' }]} normalize={(v: string) => v?.replace(/[^\d]/g, '')}><Input inputMode="numeric" maxLength={20} autoComplete={NO_AUTOFILL} /></Form.Item></Col>
+          <Col span={24}><Form.Item name="address" label="ที่อยู่"><Input.TextArea rows={2} autoComplete={NO_AUTOFILL} /></Form.Item></Col>
         </Row>
         {editA?.id && <Form.Item name="active" label="ใช้งาน" valuePropName="checked"><Switch /></Form.Item>}
       </FormModal>
