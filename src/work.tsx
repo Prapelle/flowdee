@@ -640,7 +640,9 @@ export function ClientProfile() {
     <Card style={{ marginBottom: 16 }}>
       <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }}>
         <Descriptions.Item label="อยู่ภายใต้ บ.บัญชี">{meta?.firms.find((f) => f.id === c.firm_id)?.name ?? '–'}</Descriptions.Item>
-        <Descriptions.Item label="ผู้รับผิดชอบ / ผู้ตรวจ / ผู้ปิดงบ">{userName(meta, c.owner_id)} / {c.reviewer_id ? userName(meta, c.reviewer_id) : 'ผู้ดูแล'} / {userName(meta, y.closer_id)}</Descriptions.Item>
+        <Descriptions.Item label="ผู้รับผิดชอบ (ผู้ทำ)">{c.owner_id ? userName(meta, c.owner_id) : '–'}</Descriptions.Item>
+        <Descriptions.Item label="ผู้ตรวจงาน">{c.reviewer_id ? userName(meta, c.reviewer_id) : <Typography.Text type="secondary">ผู้ดูแลสำนักงาน</Typography.Text>}</Descriptions.Item>
+        <Descriptions.Item label={`ผู้ปิดงบ ${data.fy + 543}`}>{y.closer_id ? userName(meta, y.closer_id) : <Typography.Text type="secondary">ยังไม่กำหนด</Typography.Text>}</Descriptions.Item>
         <Descriptions.Item label="ผู้สอบบัญชี">{meta?.auditors.find((a) => a.id === c.auditor_id)?.name ?? '–'}</Descriptions.Item>
         <Descriptions.Item label={`รอบปิดงบ ${data.fy + 543}`}>
           {m5 ? <Select size="small" style={{ width: 150 }} value={y.group_id ?? ''} disabled={!canWrite} onChange={setGroup} aria-label="รอบปิดงบ" status={!y.group_id && c.prefix !== 'บุคคล' ? 'warning' : undefined}
