@@ -12,6 +12,7 @@ import { useAuth } from './auth';
 import { PageHead, Shell, SopContext, type NavItem, type SopDoc } from './shell';
 import { ChangePasswordForm } from './pages/public';
 import { errMsg, fbytes, fdate, fdatetime, fmoney, roleLabel, showTempPassword, StatusTag } from './ui';
+import { periodLabel } from '../shared/accounting';
 import { MODULES, STATUS_LABEL } from '../shared/catalog';
 import { Bell, ClientProfile, Clients, Dashboard, FirmPicker, Settings } from './work';
 const Intake = lazy(() => import('./work2').then((m) => ({ default: m.Intake })));
@@ -538,7 +539,22 @@ export function detailText(v: string | null) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return String(v);
     const TYPE: Record<string, string> = { QT: 'ใบเสนอราคา', BL: 'ใบวางบิล', IV: 'ใบแจ้งหนี้', RC: 'ใบเสร็จรับเงิน', PV: 'ใบสำคัญจ่าย' };
     if (typeof o.type === 'string' && TYPE[o.type]) o.type = TYPE[o.type];
-    return Object.entries(o).filter(([, x]) => x !== null && x !== undefined && x !== '').map(([k, x]) => `${DETAIL_KEY[k] ?? k}: ${Array.isArray(x) ? x.join(', ') : typeof x === 'object' ? JSON.stringify(x) : x === true ? 'ใช่' : x === false ? 'ไม่' : x}`).join(' · ');
+    // ปีทั้งหมดแสดงเป็น พ.ศ.: ปีบัญชี +543, วันที่/งวด/เวลาแปลงเป็นรูปแบบไทย
+    const be = (k: string, x: unknown): unknown => {
+      if (typeof x === 'number' && /^(fy|fiscal_year|year)$/.test(k) && x > 1900 && x < 2400) return x + 543;
+      if (typeof x !== 'string') return x;
+      if (/^\d{4}-\d{2}-\d{2}T/.test(x)) return fdatetime(x);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(x)) return fdate(x);
+      if (/^\d{4}-\d{2}$/.test(x)) return periodLabel(x);
+      return x.replace(/\b(20\d{2})-(\d{2})-(\d{2})\b/g, (d) => fdate(d));
+    };
+    const val = (k: string, x: unknown): string => {
+      const y = be(k, x);
+      if (Array.isArray(y)) return y.map((z) => val(k, z)).join(', ');
+      if (y && typeof y === 'object') return Object.entries(y).map(([a, b]) => `${DETAIL_KEY[a] ?? a} ${val(a, b)}`).join(', ');
+      return y === true ? 'ใช่' : y === false ? 'ไม่' : String(y);
+    };
+    return Object.entries(o).filter(([, x]) => x !== null && x !== undefined && x !== '').map(([k, x]) => `${DETAIL_KEY[k] ?? k}: ${val(k, x)}`).join(' · ');
   } catch { return String(v); }
 }
 export const actionLabel = (a: string) => ACTION_LABEL[a] ?? a;

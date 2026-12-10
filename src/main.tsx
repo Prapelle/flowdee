@@ -2,7 +2,20 @@ import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { App as AntApp, ConfigProvider, Spin } from 'antd';
-import thTH from 'antd/locale/th_TH';
+import thBase from 'antd/locale/th_TH';
+import dayjs from 'dayjs';
+import buddhistEra from 'dayjs/plugin/buddhistEra';
+import 'dayjs/locale/th';
+
+dayjs.extend(buddhistEra);
+dayjs.locale('th');
+/** ปฏิทินเลือกวันที่ทั้งระบบแสดงปีเป็น พ.ศ. (หัวปฏิทิน ช่องปี และรูปแบบวันที่) */
+const beLang = { yearFormat: 'BBBB', cellYearFormat: 'BBBB', dateFormat: 'D/M/BBBB', dateTimeFormat: 'D/M/BBBB HH:mm:ss' };
+const thTH = {
+  ...thBase,
+  DatePicker: thBase.DatePicker && { ...thBase.DatePicker, lang: { ...thBase.DatePicker.lang, ...beLang } },
+  Calendar: thBase.Calendar && { ...thBase.Calendar, lang: { ...thBase.Calendar.lang, ...beLang } },
+} as typeof thBase;
 import { AuthProvider, useAuth } from './auth';
 import { ChangePasswordPage, LoginPage, SetupPage } from './pages/public';
 // เริ่มโหลดหน้าสำนักงานพร้อมกับตรวจการล็อกอิน (ไม่ต้องรอต่อคิว)
