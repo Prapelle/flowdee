@@ -115,7 +115,7 @@ console.log('M5 ปิดงบประจำปี');
 r = await ow('GET', `/api/work/yearly?fy=${fy}`);
 const y1 = r.data.rows.find((x) => x.client.id === c1), y2 = r.data.rows.find((x) => x.client.id === c2);
 ok(r.status === 200 && !y1.started && y2.forms.find((f) => f.key === 'ad').state === 'na' && y2.forms.find((f) => f.key === 'meet').state === 'na', 'ตารางปิดงบ (หจก. ไม่มีประกาศ/ประชุม)');
-ok(y1.forms.map((f) => f.key).join(',') === 'ad,meet,sbc3,pnd51,pnd50,pt40,pnd90', 'ลำดับแบบ: ประกาศ ประชุม สบช.3 ภ.ง.ด.51 ภ.ง.ด.50 ภ.ธ.40 (+ภ.ง.ด.90)', y1.forms.map((f) => f.key));
+ok(y1.forms.map((f) => f.key).join(',') === 'ad,meet,sbc3,pnd51,pnd50,pt40,pnd94,pnd90,pnd91', 'ลำดับแบบ: ประกาศ ประชุม สบช.3 ภ.ง.ด.51 ภ.ง.ด.50 ภ.ธ.40 (+ภ.ง.ด.90)', y1.forms.map((f) => f.key));
 ok(y1.forms.find((f) => f.key === 'ad').due === `${fy + 1}-04-23` && y1.forms.find((f) => f.key === 'pnd51').due === `${fy}-08-31` && y1.forms.find((f) => f.key === 'pt40').state === 'na' && y1.forms.find((f) => f.key === 'pnd90').state === 'na', 'กำหนดประกาศ 7 วันก่อนประชุม / ภ.ง.ด.51 31 ส.ค. / ภ.ธ.40 ไม่กรอก = ไม่ต้องยื่น', y1.forms);
 ok(y1.forms.find((f) => f.key === 'meet').due === `${fy + 1}-04-30` && y1.forms.find((f) => f.key === 'pnd50').due === `${fy + 1}-05-30`, 'กำหนดประชุม 30 เม.ย. / ภ.ง.ด.50 150 วัน', y1.forms);
 r = await st('PUT', `/api/work/yearly/${c1}/${fy}`, { group_id: g1, steps: { '0-0': 'Finish', '1-0': 'On process' } });

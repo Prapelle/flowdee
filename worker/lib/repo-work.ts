@@ -52,8 +52,8 @@ export const auditors = {
 };
 
 /* ---------------- รอบปิดงบ ---------------- */
-export interface GroupRow { id: string; tenant_id: string; fiscal_year: number; name: string; ad: string | null; meet: string | null; boj5: string | null; sbc3: string | null; sbc5: string | null; pnd51: string | null; pnd50: string | null; pt40: string | null; pnd90: string | null; sort: number }
-const GROUP_DATES = ['ad', 'meet', 'sbc3', 'pnd51', 'pnd50', 'pt40', 'pnd90'] as const;
+export interface GroupRow { id: string; tenant_id: string; fiscal_year: number; name: string; ad: string | null; meet: string | null; boj5: string | null; sbc3: string | null; sbc5: string | null; pnd51: string | null; pnd50: string | null; pt40: string | null; pnd94: string | null; pnd90: string | null; pnd91: string | null; sort: number }
+const GROUP_DATES = ['ad', 'meet', 'sbc3', 'pnd51', 'pnd50', 'pt40', 'pnd94', 'pnd90', 'pnd91'] as const;
 export const groups = {
   list: (db: DB, tenantId: string, fy: number) => all<GroupRow>(db, 'SELECT * FROM close_groups WHERE tenant_id = ? AND fiscal_year = ? ORDER BY sort, created_at', tenantId, fy),
   get: (db: DB, tenantId: string, id: string) => one<GroupRow>(db, 'SELECT * FROM close_groups WHERE id = ? AND tenant_id = ?', id, tenantId),

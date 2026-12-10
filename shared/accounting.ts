@@ -140,7 +140,7 @@ export function stepProgress(steps: Record<string, string>) {
   return { total, done, pct: total ? Math.round((done / total) * 100) : 0 };
 }
 
-/** แบบที่ติดตามในรอบปิดงบ เรียงตามลำดับงานของบริษัท (ภ.ง.ด.90 ใช้กับบุคคลเท่านั้น) */
+/** แบบที่ติดตามในรอบปิดงบ: บริษัท 6 แบบ ตามด้วยบุคคลธรรมดา 3 แบบ */
 export const FORMS = [
   { key: 'ad', name: 'ประกาศหนังสือพิมพ์' },
   { key: 'meet', name: 'ประชุมผู้ถือหุ้น' },
@@ -148,17 +148,20 @@ export const FORMS = [
   { key: 'pnd51', name: 'ภ.ง.ด.51' },
   { key: 'pnd50', name: 'ภ.ง.ด.50' },
   { key: 'pt40', name: 'ภ.ธ.40' },
+  { key: 'pnd94', name: 'ภ.ง.ด.94' },
   { key: 'pnd90', name: 'ภ.ง.ด.90' },
+  { key: 'pnd91', name: 'ภ.ง.ด.91' },
 ] as const;
+export const PERSON_FORMS: readonly string[] = ['pnd94', 'pnd90', 'pnd91'];
 export type FormKey = (typeof FORMS)[number]['key'];
 /** แบบที่ยื่นเฉพาะกิจการที่มี (ไม่กรอกวันที่ = ไม่ต้องยื่น ไม่นับว่าค้าง) */
-export const OPTIONAL_FORMS: readonly FormKey[] = ['pt40'];
+export const OPTIONAL_FORMS: readonly FormKey[] = ['pt40', 'pnd94', 'pnd91'];
 
 export function formApplies(prefix: string, k: FormKey) {
-  if (prefix === 'บุคคล') return k === 'pnd90';
+  if (prefix === 'บุคคล') return PERSON_FORMS.includes(k);
   if (prefix === 'หจก.') return k === 'sbc3' || k === 'pnd51' || k === 'pnd50' || k === 'pt40';
   if (prefix === 'อื่นๆ') return k === 'pnd51' || k === 'pnd50';
-  return k !== 'pnd90';
+  return !PERSON_FORMS.includes(k);
 }
 
 const addD = (ymd: string, n: number) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
@@ -204,7 +207,7 @@ export function missingMessage(c: { prefix: string; name: string }, items: { ite
  * กำหนดยื่นตามกฎหมาย (นับจากวันสิ้นงวด)
  * ประชุมผู้ถือหุ้น 4 เดือน · ประกาศหนังสือพิมพ์ 7 วันก่อนประชุม · สบช.3 บจก. 30 วันหลังประชุม (ไม่เกิน 5 เดือน), อื่นๆ 5 เดือน
  * ภ.ง.ด.51 (ครึ่งปีของงวดนี้) 2 เดือนหลังครบ 6 เดือนแรก = สิ้นงวด − 4 เดือน · ภ.ง.ด.50 150 วัน
- * ภ.ธ.40 วันที่ 15 ของเดือนถัดจากสิ้นงวด · ภ.ง.ด.90 31 มี.ค. ปีถัดไป
+ * ภ.ธ.40 วันที่ 15 ของเดือนถัดจากสิ้นงวด · ภ.ง.ด.94 (ครึ่งปี ม.ค.–มิ.ย.) 30 ก.ย. · ภ.ง.ด.90/91 31 มี.ค. ปีถัดไป
  */
 export function formDue(prefix: string, k: FormKey, end: string, meetDate: string | null): string | null {
   const meetDue = addM(end, 4);
@@ -219,7 +222,8 @@ export function formDue(prefix: string, k: FormKey, end: string, meetDate: strin
   if (k === 'pnd51') return addM(end, -4);
   if (k === 'pnd50') return addD(end, 150);
   if (k === 'pt40') return addD(end, 15);
-  if (k === 'pnd90') return `${Number(end.slice(0, 4)) + 1}-03-31`;
+  if (k === 'pnd94') return `${end.slice(0, 4)}-09-30`;
+  if (k === 'pnd90' || k === 'pnd91') return `${Number(end.slice(0, 4)) + 1}-03-31`;
   return null;
 }
 
