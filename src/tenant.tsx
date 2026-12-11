@@ -5,7 +5,7 @@ import {
   Alert, App, Button, Card, Col, Descriptions, Empty, Form, Input, Modal, Popconfirm, Progress, Radio, Row, Select, Space, Switch, Table, Tag, Typography, Upload,
 } from 'antd';
 import {
-  AppstoreOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ContainerOutlined, ShopOutlined, ToolOutlined, FileDoneOutlined, UserOutlined, AccountBookOutlined, CarryOutOutlined, FundOutlined, QuestionCircleOutlined, ReadOutlined, NotificationOutlined, TranslationOutlined, SafetyCertificateOutlined, SolutionOutlined, ScheduleOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, MailOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
+  AppstoreOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ContainerOutlined, ShopOutlined, ToolOutlined, FileDoneOutlined, UserOutlined, AccountBookOutlined, CarryOutOutlined, FundOutlined, QuestionCircleOutlined, ReadOutlined, BookOutlined, NotificationOutlined, TranslationOutlined, SafetyCertificateOutlined, SolutionOutlined, ScheduleOutlined, CloudDownloadOutlined, CrownOutlined, DeleteOutlined, DownloadOutlined, FileOutlined, KeyOutlined, MailOutlined, PlusOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import { api, downloadFile } from './api';
 import { useAuth } from './auth';
@@ -35,7 +35,7 @@ function KmRoute() {
   const { kind } = useParams();
   if (kind === 'english') return <English />;
   if (kind === 'quality') return <Quality />;
-  if (kind === 'news' || kind === 'meet') return <Board />;
+  if (kind === 'news' || kind === 'meet' || kind === 'know') return <Board />;
   return null;
 }
 
@@ -91,12 +91,13 @@ export function TenantApp() {
     { key: '/billing', label: 'เอกสารขาย/ค่าใช้จ่าย', icon: <AccountBookOutlined />, hidden: !mod('M7'), group: 'งานลูกค้า' },
     { key: '/km/news', label: 'ประกาศ', icon: <NotificationOutlined />, hidden: !mod('M9'), badge: unreadNews || undefined, group: 'ทีมและความรู้' },
     { key: '/km/meet', label: 'รายงานการประชุม', icon: <TeamOutlined />, hidden: !mod('M9'), group: 'ทีมและความรู้' },
-    { key: 'km', label: 'คลังความรู้', icon: <ReadOutlined />, hidden: !mod('M9'), group: 'ทีมและความรู้', children: [
-      { key: '/km/english', label: 'คำศัพท์ภาษาอังกฤษ', icon: <TranslationOutlined /> },
-      { key: '/km/quality', label: 'สำนักงานบัญชีคุณภาพ', icon: <SafetyCertificateOutlined /> },
+    { key: 'km', label: 'ความรู้', icon: <ReadOutlined />, hidden: !mod('M9'), group: 'ทีมและความรู้', children: [
+      { key: '/km/know', label: 'คลังความรู้', icon: <BookOutlined /> },
+      { key: '/km/english', label: 'คลังความรู้ภาษาอังกฤษ', icon: <TranslationOutlined /> },
     ] },
+    { key: '/km/quality', label: 'สำนักงานบัญชีคุณภาพ', icon: <SafetyCertificateOutlined />, hidden: !mod('M9'), group: 'ทีมและความรู้' },
     { key: '/km/hr', label: 'แผนพัฒนาบุคลากร', icon: <SolutionOutlined />, hidden: !mod('M10'), group: 'ทีมและความรู้' },
-    { key: '/km/log', label: 'บันทึกเหตุการณ์', icon: <ScheduleOutlined />, hidden: !mod('M10'), group: 'ทีมและความรู้' },
+    { key: '/km/log', label: 'บันทึกเหตุการณ์และปฏิบัติงานประจำวัน', icon: <ScheduleOutlined />, hidden: !mod('M10'), group: 'ทีมและความรู้' },
     { key: '/files', label: 'ไฟล์เอกสาร', icon: <FileOutlined />, group: 'สำนักงาน' },
     { key: 'office', label: 'ตั้งค่าสำนักงาน', icon: <SettingOutlined />, group: 'สำนักงาน', children: [
       { key: '/settings', label: 'ตั้งค่างานบัญชี', icon: <ToolOutlined />, hidden: !mod('M1') },
@@ -518,7 +519,7 @@ const ACTION_LABEL: Record<string, string> = {
   'client.create': 'เพิ่มบริษัทลูกค้า', 'client.cancel_move': 'ยกเลิกการย้าย บ.บัญชี', 'client.update': 'แก้ไขข้อมูลลูกค้า', 'client.deactivate': 'เลิกจ้างลูกค้า', 'client.import': 'นำเข้าลูกค้าจาก Excel',
   'receipt.create': 'ออกใบรับ-ส่งเอกสาร', 'monthly.status': 'เปลี่ยนสถานะงานรายเดือน', 'series.update': 'ตั้งค่าเลขที่เอกสาร',
   'monthly.submit': 'ส่งตรวจงานภาษี', 'monthly.approve': 'อนุมัติงานภาษี', 'monthly.return': 'ตีกลับงานภาษี', 'monthly.review_reset': 'แก้ยอดหลังอนุมัติ (ต้องตรวจใหม่)',
-  'post.news': 'ออกประกาศ', 'post.meet': 'บันทึกรายงานการประชุม', 'post.update': 'แก้ไขประกาศ/รายงานการประชุม', 'post.delete': 'ลบประกาศ/รายงานการประชุม',
+  'post.news': 'ออกประกาศ', 'post.meet': 'บันทึกรายงานการประชุม', 'post.know': 'เพิ่มคลังความรู้', 'post.update': 'แก้ไขประกาศ/รายงานการประชุม', 'post.delete': 'ลบประกาศ/รายงานการประชุม',
   'hr.plan.create': 'เพิ่มหลักสูตรในแผนพัฒนาบุคลากร', 'hr.plan.delete': 'ลบหลักสูตรจากแผนพัฒนาบุคลากร',
   'sales.create': 'ออกเอกสารขาย/ค่าใช้จ่าย', 'sales.update': 'แก้ไขเอกสารขาย/ค่าใช้จ่าย', 'sales.pay': 'รับชำระและออกใบเสร็จ', 'sales.void': 'ยกเลิกเอกสาร',
   'sales.qt_status': 'เปลี่ยนสถานะใบเสนอราคา', 'sales.monthly_batch': 'ออกใบแจ้งหนี้รายเดือนเป็นชุด', 'sales.pv_approve': 'อนุมัติค่าใช้จ่าย', 'sales.pv_reject': 'ไม่อนุมัติค่าใช้จ่าย', 'sales.pv_paid': 'บันทึกจ่ายค่าใช้จ่าย',

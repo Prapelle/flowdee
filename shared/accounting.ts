@@ -8,6 +8,7 @@ export const DOC_TYPES = [
   { id: 'DR', name: 'ใบรับ-ส่งเอกสาร', defPrefix: 'DR' },
   { id: 'AN', name: 'ประกาศ', defPrefix: 'AN' },
   { id: 'MT', name: 'รายงานการประชุม', defPrefix: 'MT' },
+  { id: 'KB', name: 'คลังความรู้', defPrefix: 'KB' },
   { id: 'QT', name: 'ใบเสนอราคา', defPrefix: 'QT' },
   { id: 'BL', name: 'ใบวางบิล', defPrefix: 'BL' },
   { id: 'IV', name: 'ใบแจ้งหนี้', defPrefix: 'IV' },

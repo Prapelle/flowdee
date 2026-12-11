@@ -23,7 +23,7 @@ function log(c: Context<TEnv>, action: string, target: string | null, detail?: u
   const s = c.get('session');
   return audit.add(c.env.DB, { tenant_id: s.tenantId, user_id: s.user.id, actor: s.impersonator ? s.impersonator.email : s.user.email, impersonator: s.impersonator?.email ?? null, action, target, detail, ip: clientIp(c.req.raw) });
 }
-const kindOf = (v: string): BoardKind => { if (v !== 'news' && v !== 'meet') fail(404, 'ไม่พบหน้า'); return v as BoardKind; };
+const kindOf = (v: string): BoardKind => { if (v !== 'news' && v !== 'meet' && v !== 'know') fail(404, 'ไม่พบหน้า'); return v as BoardKind; };
 async function mustUser(c: Context<TEnv>, id: string) {
   const u = await users.byId(c.env.DB, id);
   if (!u || u.tenant_id !== tid(c)) fail(400, 'ไม่พบพนักงาน');
@@ -38,7 +38,7 @@ kmRoutes.get('/posts/:kind', requireModule('M9'), async (c) => {
   const f = c.req.query('firm');
   const list = f ? rows.filter((r) => r.firm_id === f) : rows;
   const att = await Promise.all(list.map((p) => files.forRef(c.env.DB, tid(c), 'post', [p.id])));
-  return c.json({ posts: list.map((p, i) => ({ ...p, read: !!p.is_read, files: att[i].map(pubFile) })), canPost: kind === 'meet' || isManager(c) });
+  return c.json({ posts: list.map((p, i) => ({ ...p, read: !!p.is_read, files: att[i].map(pubFile) })), canPost: kind !== 'news' || isManager(c) });
 });
 
 kmRoutes.get('/posts/:kind/next', requireModule('M9'), async (c) => {
@@ -54,7 +54,8 @@ function postBody(kind: BoardKind, b: Record<string, unknown>) {
   if (!title) fail(400, 'กรอกหัวข้อ');
   if (!isYmd(b.doc_date)) fail(400, 'วันที่ไม่ถูกต้อง');
   const type = str(b.type, 60);
-  if (!(BOARDS[kind].types as readonly string[]).includes(type)) fail(400, 'ประเภทไม่ถูกต้อง');
+  if (kind === 'know') { if (!type) fail(400, 'เลือกหรือพิมพ์หมวดหมู่'); } // คลังความรู้: เพิ่มหมวดเองได้
+  else if (!(BOARDS[kind].types as readonly string[]).includes(type)) fail(400, 'ประเภทไม่ถูกต้อง');
   return { title, doc_date: b.doc_date as string, type, body: str(b.body, 20000), attendees: kind === 'meet' ? optStr(b.attendees, 1000) : null };
 }
 
@@ -68,7 +69,7 @@ kmRoutes.post('/posts/:kind', requireModule('M9'), async (c) => {
   const docNo = await series.take(c.env.DB, tid(c), firm, BOARDS[kind].code, f.doc_date);
   const id = await posts.create(c.env.DB, { tenant_id: tid(c), firm_id: firm, kind, doc_no: docNo, ...f, author_id: uid(c), author: me(c) });
   await posts.markRead(c.env.DB, id, uid(c));
-  await log(c, kind === 'news' ? 'post.news' : 'post.meet', docNo, { title: f.title });
+  await log(c, `post.${kind}`, docNo, { title: f.title, ...(kind === 'know' ? { cat: f.type } : {}) });
   // แจ้งเตือนบนมือถือเมื่อมีประกาศใหม่
   if (kind === 'news') {
     const others = (await users.listTenant(c.env.DB, tid(c))).filter((u) => u.active && u.id !== uid(c)).map((u) => u.id);

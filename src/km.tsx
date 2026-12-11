@@ -1,7 +1,7 @@
-// เฟส 3 · M9 Knowledge management: ประกาศ, รายงานการประชุม, คลังความรู้ภาษาอังกฤษ, สำนักงานบัญชีคุณภาพ
+// เฟส 3 · M9 Knowledge management: ประกาศ, รายงานการประชุม, คลังความรู้, คลังความรู้ภาษาอังกฤษ, สำนักงานบัญชีคุณภาพ
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { App, Badge, Button, Card, Col, Empty, Form, Input, Modal, Popconfirm, Row, Select, Space, Table, Tag, Typography, Upload } from 'antd';
+import { App, AutoComplete, Badge, Button, Card, Col, Empty, Form, Input, Modal, Popconfirm, Row, Select, Space, Table, Tag, Typography, Upload } from 'antd';
 import { DeleteOutlined, EditOutlined, LinkOutlined, PaperClipOutlined, PlusOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api, downloadFile } from './api';
@@ -29,8 +29,8 @@ function Attachments({ files }: { files: any[] }) {
 
 export function Board() {
   const { kind: k } = useParams();
-  const kind = (k === 'meet' ? 'meet' : 'news') as BoardKind;
-  const B = BOARDS[kind], meet = kind === 'meet';
+  const kind = (k === 'meet' ? 'meet' : k === 'know' ? 'know' : 'news') as BoardKind;
+  const B = BOARDS[kind], meet = kind === 'meet', know = kind === 'know';
   const meta = useMeta();
   const [firm] = useFirm();
   const { me } = useAuth();
@@ -43,7 +43,14 @@ export function Board() {
   const [view, setView] = useState<any | null>(null);
   const { message } = App.useApp();
   useEffect(() => { setView(null); setEdit(null); }, [kind]);
-  const list = (data?.posts ?? []).filter((p) => (!type || p.type === type) && (!q || `${p.doc_no} ${p.title} ${p.body} ${p.attendees ?? ''}`.toLowerCase().includes(q.toLowerCase())));
+  const list = (data?.posts ?? []).filter((p) => (!type || p.type === type) && (!q || `${p.doc_no} ${p.title} ${p.body} ${p.attendees ?? ''} ${p.author}`.toLowerCase().includes(q.toLowerCase())));
+  // คลังความรู้: หมวดหมู่ = หมวดเริ่มต้น + หมวดที่ทีมเพิ่มเอง พร้อมจำนวนเรื่อง
+  const cats = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of B.types) m.set(c, 0);
+    for (const p of data?.posts ?? []) m.set(p.type, (m.get(p.type) ?? 0) + 1);
+    return [...m.entries()];
+  }, [data, B.types]);
   const open = async (p: any) => {
     setView(p);
     if (!p.read) {
@@ -55,20 +62,26 @@ export function Board() {
   const unread = (data?.posts ?? []).filter((p) => !p.read).length;
   return (
     <>
-      <PageHead title={B.title} sub={meet ? 'บันทึกสรุปและมติการประชุม เลขที่รันแยกตาม บ.บัญชี' : `ประกาศและคำสั่งงานภายในสำนักงาน เลขที่รันแยกตาม บ.บัญชี${unread ? ` · ยังไม่อ่าน ${unread} เรื่อง` : ''}`}
+      <PageHead title={B.title} sub={know ? `ความรู้ เทคนิค และขั้นตอนงานที่ทีมแบ่งปันกัน ${data?.posts.length ?? 0} เรื่อง · ทุกคนเพิ่มได้` : meet ? 'บันทึกสรุปและมติการประชุม เลขที่รันแยกตาม บ.บัญชี' : `ประกาศและคำสั่งงานภายในสำนักงาน เลขที่รันแยกตาม บ.บัญชี${unread ? ` · ยังไม่อ่าน ${unread} เรื่อง` : ''}`}
         extra={<>
-          <Input.Search placeholder="ค้นหาเลขที่ หัวข้อ เนื้อหา" allowClear onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} />
-          <Select placeholder="ทุกประเภท" allowClear style={{ width: 170 }} value={type} onChange={setType} options={B.types.map((t) => ({ value: t, label: t }))} aria-label="ประเภท" />
-          {data?.canPost && <Button type="primary" icon={<PlusOutlined />} disabled={!canWrite} onClick={() => setEdit({})}>{meet ? 'บันทึกรายงานการประชุม' : 'สร้างประกาศ'}</Button>}
+          <Input.Search placeholder={know ? 'ค้นหาหัวข้อ เนื้อหา ผู้เขียน' : 'ค้นหาเลขที่ หัวข้อ เนื้อหา'} allowClear onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} />
+          {!know && <Select placeholder="ทุกประเภท" allowClear style={{ width: 170 }} value={type} onChange={setType} options={B.types.map((t) => ({ value: t, label: t }))} aria-label="ประเภท" />}
+          {data?.canPost && <Button type="primary" icon={<PlusOutlined />} disabled={!canWrite} onClick={() => setEdit({})}>{know ? 'เพิ่มความรู้' : meet ? 'บันทึกรายงานการประชุม' : 'สร้างประกาศ'}</Button>}
         </>} />
+      {know && (
+        <Space size={[6, 6]} wrap style={{ marginBottom: 12 }} role="group" aria-label="หมวดหมู่">
+          <Tag.CheckableTag checked={!type} onChange={() => setType(undefined)}>ทั้งหมด ({data?.posts.length ?? 0})</Tag.CheckableTag>
+          {cats.map(([c, n]) => <Tag.CheckableTag key={c} checked={type === c} onChange={(on) => setType(on ? c : undefined)}>{c} ({n})</Tag.CheckableTag>)}
+        </Space>
+      )}
       {loading && !data ? <Card loading /> : list.length ? (
         <Space direction="vertical" style={{ width: '100%' }}>
           {list.map((p) => (
             <Card key={p.id} hoverable size="small" onClick={() => open(p)}>
               <Space size={6} wrap>
-                {!meet && !p.read && <Badge status="processing" text="ใหม่" />}
-                <Tag style={{ fontFamily: 'monospace' }}>{p.doc_no}</Tag><Tag color="blue">{p.type}</Tag>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>{fdShort(p.doc_date)} · {p.author} · {firmShort(meta, p.firm_id)}</Typography.Text>
+                {kind === 'news' && !p.read && <Badge status="processing" text="ใหม่" />}
+                {!know && <Tag style={{ fontFamily: 'monospace' }}>{p.doc_no}</Tag>}<Tag color={know ? 'green' : 'blue'}>{p.type}</Tag>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>{know ? `สร้างโดย ${p.author} · ${fdShort(p.created_at.slice(0, 10))}${p.updated_at && p.updated_at.slice(0, 10) !== p.created_at.slice(0, 10) ? ` · แก้ไข ${fdShort(p.updated_at.slice(0, 10))}` : ''}` : `${fdShort(p.doc_date)} · ${p.author} · ${firmShort(meta, p.firm_id)}`}</Typography.Text>
               </Space>
               <Typography.Title level={5} style={{ margin: '6px 0 2px' }}>{p.title}</Typography.Title>
               {p.attendees && <Typography.Text type="secondary" style={{ fontSize: 12 }}>ผู้เข้าประชุม: {p.attendees}</Typography.Text>}
@@ -79,23 +92,23 @@ export function Board() {
         </Space>
       ) : <Card><Empty description={`ยังไม่มี${B.title}`} /></Card>}
 
-      <Modal open={!!view} onCancel={() => setView(null)} width={720} title={view ? `${B.title} ${view.doc_no}` : ''}
+      <Modal open={!!view} onCancel={() => setView(null)} width={720} title={view ? (know ? B.title : `${B.title} ${view.doc_no}`) : ''}
         footer={view && (view.author_id === me?.user.id || manager) && canWrite ? <Space>
           <Popconfirm title="ลบรายการนี้?" onConfirm={() => del(view)} okText="ลบ" cancelText="ยกเลิก"><Button danger icon={<DeleteOutlined />}>ลบ</Button></Popconfirm>
           <Button icon={<EditOutlined />} onClick={() => { setEdit(view); setView(null); }}>แก้ไข</Button>
         </Space> : null}>
         {view && (
           <Space direction="vertical" style={{ width: '100%' }}>
-            <Space wrap size={6}><Tag color="blue">{view.type}</Tag><Typography.Text type="secondary">{fdShort(view.doc_date)} · {meet ? 'บันทึกโดย' : 'ประกาศโดย'} {view.author} · {meta?.firms.find((f) => f.id === view.firm_id)?.name}</Typography.Text></Space>
+            <Space wrap size={6}><Tag color={know ? 'green' : 'blue'}>{view.type}</Tag><Typography.Text type="secondary">{know ? `สร้างโดย ${view.author} · ${fdatetime(view.created_at)}${view.updated_at !== view.created_at ? ` · แก้ไขล่าสุด ${fdatetime(view.updated_at)}` : ''}` : `${fdShort(view.doc_date)} · ${meet ? 'บันทึกโดย' : 'ประกาศโดย'} ${view.author} · ${meta?.firms.find((f) => f.id === view.firm_id)?.name}`}</Typography.Text></Space>
             <Typography.Title level={4} style={{ margin: 0 }}>{view.title}</Typography.Title>
             {view.attendees && <Typography.Text type="secondary">ผู้เข้าประชุม: {view.attendees}</Typography.Text>}
             <div style={{ whiteSpace: 'pre-wrap' }}>{view.body}</div>
             {view.files.length > 0 && <><Typography.Text strong>ไฟล์แนบ</Typography.Text><Attachments files={view.files} /></>}
-            {!meet && manager && <Readers kind={kind} id={view.id} />}
+            {kind === 'news' && manager && <Readers kind={kind} id={view.id} />}
           </Space>
         )}
       </Modal>
-      <PostForm kind={kind} edit={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); reload(); }} />
+      <PostForm kind={kind} edit={edit} cats={cats.map(([c]) => c)} onClose={() => setEdit(null)} onDone={() => { setEdit(null); reload(); }} />
     </>
   );
 }
@@ -113,19 +126,19 @@ function Readers({ kind, id }: { kind: string; id: string }) {
   );
 }
 
-function PostForm({ kind, edit, onClose, onDone }: { kind: BoardKind; edit: any | null; onClose: () => void; onDone: () => void }) {
+function PostForm({ kind, edit, cats, onClose, onDone }: { kind: BoardKind; edit: any | null; cats: string[]; onClose: () => void; onDone: () => void }) {
   const meta = useMeta();
   const [firm] = useFirm();
-  const B = BOARDS[kind], meet = kind === 'meet';
+  const B = BOARDS[kind], meet = kind === 'meet', know = kind === 'know';
   const { message } = App.useApp();
   const [pending, setPending] = useState<File[]>([]);
   const [nextNo, setNextNo] = useState('');
   const isNew = !edit?.id;
   useEffect(() => { setPending([]); }, [edit]);
   const peek = (f: string, d?: string) => { if (f && isNew) api.get<{ doc_no: string }>(`/km/posts/${kind}/next?firm=${f}${d ? `&date=${d}` : ''}`).then((r) => setNextNo(r.doc_no)).catch(() => setNextNo('')); };
-  useEffect(() => { if (edit && isNew) peek(firm || meta?.firms[0]?.id || ''); }, [edit]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (edit && isNew && !know) peek(firm || meta?.firms[0]?.id || ''); }, [edit]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async (v: any) => {
-    const body = { ...v, doc_date: v.doc_date.format('YYYY-MM-DD') };
+    const body = { ...v, doc_date: dayjs.isDayjs(v.doc_date) ? v.doc_date.format('YYYY-MM-DD') : v.doc_date, type: typeof v.type === 'string' ? v.type.trim() : v.type };
     try {
       let id = edit?.id;
       if (id) await api.put(`/km/posts/${kind}/${id}`, body);
@@ -135,9 +148,27 @@ function PostForm({ kind, edit, onClose, onDone }: { kind: BoardKind; edit: any 
     } catch (e) { message.error(errMsg(e)); }
   };
   return (
-    <FormModal open={!!edit} title={isNew ? (meet ? 'บันทึกรายงานการประชุม' : 'สร้างประกาศ') : `แก้ไข ${edit?.doc_no}`} onCancel={onClose} onFinish={save} width={760}
-      initialValues={edit?.id ? { ...edit, doc_date: dayjs(edit.doc_date) } : { firm_id: firm || meta?.firms[0]?.id, doc_date: dayjs(meta?.today), type: B.types[0] }}>
-      {(form) => (
+    <FormModal open={!!edit} title={isNew ? (know ? 'เพิ่มความรู้' : meet ? 'บันทึกรายงานการประชุม' : 'สร้างประกาศ') : know ? 'แก้ไขความรู้' : `แก้ไข ${edit?.doc_no}`} onCancel={onClose} onFinish={save} width={760}
+      initialValues={edit?.id ? { ...edit, doc_date: dayjs(edit.doc_date) } : { firm_id: firm || meta?.firms[0]?.id, doc_date: dayjs(meta?.today), type: know ? undefined : B.types[0] }}>
+      {(form) => know ? (
+        <>
+          <Form.Item name="firm_id" hidden><Input /></Form.Item>
+          <Form.Item name="doc_date" hidden><Input /></Form.Item>
+          <Row gutter={12}>
+            <Col xs={24} sm={8}><Form.Item name="type" label="หมวดหมู่" rules={[{ required: true, message: 'เลือกหรือพิมพ์หมวดหมู่' }]} extra="เลือกจากรายการหรือพิมพ์หมวดใหม่">
+              <AutoComplete options={cats.map((c) => ({ value: c }))} filterOption={(i, o) => !i || String(o?.value).includes(i)} placeholder="เช่น ภาษีอากร" />
+            </Form.Item></Col>
+            <Col xs={24} sm={16}><Form.Item name="title" label="หัวข้อ" rules={[{ required: true, message: 'กรอกหัวข้อ' }]}><Input placeholder="เช่น วิธียื่น ภ.พ.30 แบบไม่มีรายการ" /></Form.Item></Col>
+            <Col span={24}><Form.Item name="body" label="เนื้อหา"><Input.TextArea autoSize={{ minRows: 8, maxRows: 22 }} placeholder="อธิบายขั้นตอน ข้อควรระวัง หรือแนบไฟล์/รูปประกอบ" /></Form.Item></Col>
+          </Row>
+          <Space wrap>
+            <Upload multiple showUploadList={false} beforeUpload={(f) => { setPending((p) => [...p, f]); return false; }}><Button icon={<PaperClipOutlined />}>แนบเอกสารหรือรูป</Button></Upload>
+            {pending.map((f, i) => <Tag key={i} closable onClose={() => setPending((p) => p.filter((_, j) => j !== i))}>{f.name}</Tag>)}
+            {!isNew && edit?.files?.length > 0 && <Typography.Text type="secondary">แนบไว้แล้ว {edit.files.length} ไฟล์</Typography.Text>}
+            {!isNew && <Typography.Text type="secondary">สร้างโดย {edit.author} · {fdatetime(edit.created_at)}</Typography.Text>}
+          </Space>
+        </>
+      ) : (
         <>
           <Row gutter={12}>
             <Col xs={24} sm={12}><Form.Item name="firm_id" label="บ.บัญชี" rules={[{ required: true }]}><Select disabled={!isNew} onChange={(f) => peek(f, form.getFieldValue('doc_date')?.format('YYYY-MM-DD'))} options={meta?.firms.map((f) => ({ value: f.id, label: f.name }))} /></Form.Item></Col>
