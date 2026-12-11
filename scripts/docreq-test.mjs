@@ -83,7 +83,7 @@ r = await sc('GET', '/api/work/notifications');
 ok(!r.data.items.some((n) => n.type === 'docreq' && n.client_id === c3), 'เดือนที่ไม่ได้ขอ: ไม่มีแจ้งเตือน');
 await sc('POST', '/api/work/receipts', { client_id: c3, doc_date: today, direction: 'in', period: P, items: [{ category: 'Bank Statement', item: 'ใบแจ้งยอดธนาคาร', kind: 'ต้นฉบับ', qty: 1 }] });
 r = await ow('GET', `/api/work/monthly?period=${P}`);
-ok((r.data.rows.find((x) => x.client.id === c3)?.m.docs ?? 'รอเอกสาร') === 'รอเอกสาร', 'ใบรับเดือนที่ไม่ได้ขอ ไม่เปลี่ยนช่องเอกสารรายเดือน');
+ok(r.data.rows.find((x) => x.client.id === c3)?.m.docs === 'ไม่มีรายการ', 'ลูกค้ารายปี เดือนที่ไม่ได้ขอ: ช่องเอกสารรายเดือน = ไม่มีรายการ (ใบรับไม่เปลี่ยน)', r.data.rows.find((x) => x.client.id === c3)?.m);
 r = await sc('PUT', `/api/work/docreq/client/${c3}`, { month: pm });
 r = await ow('GET', `/api/work/docreq?period=${P}`);
 let y3 = r.data.rows.find((x) => x.client_id === c3);

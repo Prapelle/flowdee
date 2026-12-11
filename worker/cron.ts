@@ -2,6 +2,7 @@
 import type { Env } from './env';
 import { audit, loginAttempts, sessions, tenants } from './lib/repo';
 import { addDays, computeStatus, todayTH } from '../shared/catalog';
+import { firmHistory } from './lib/repo-work';
 
 const NOTICE_DAYS = [30, 7, 1];
 
@@ -29,7 +30,8 @@ export async function runDaily(env: Env) {
       purgeReady.push({ id: t.id, name: t.name }); // ไม่ลบเอง ให้ทีม flowdee กดลบจากหลังบ้าน
     }
   }
+  const moved = (await firmHistory.applyDue(db, today.slice(0, 7))).meta.changes ?? 0; // ย้าย บ.บัญชีที่ถึงงวดที่มีผล
   await sessions.removeExpired(db);
   await loginAttempts.prune(db, new Date(Date.now() - 86400_000).toISOString());
-  return { today, changed, notices, purgeReady };
+  return { today, changed, notices, purgeReady, moved };
 }

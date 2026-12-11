@@ -251,6 +251,7 @@ workRoutes.get('/clients', requireModule('M2'), async (c) => {
   if (qp && !isPeriod(qp)) fail(400, 'งวดไม่ถูกต้อง');
   const period = qp || defaultPeriod(today);
   const was = c.req.query('was') || null; // ลูกค้าที่เคยอยู่ บ.บัญชีนี้ (ไม่สนตัวกรอง บ.บัญชีด้านบน)
+  await firmHistory.applyDue(db, today.slice(0, 7), t); // เผื่อ Cron ยังไม่ทำงาน: ย้าย บ.บัญชีที่ถึงงวดแล้ว
   const [all, miss, mon, ys, gs, fh] = await Promise.all([
     clients.list(db, t, c.req.query('all') === '1', was ? null : firmQ(c)), missing.openCounts(db, t), monthly.forPeriod(db, t, period), yearly.forYear(db, t, fy), groups.list(db, t, fy), firmHistory.all(db, t),
   ]);
@@ -353,7 +354,7 @@ workRoutes.get('/clients/:id', requireModule('M2'), async (c) => {
     yearly: { ...yearSummary(cl, fy, yr, grp, today), group: grp },
     groups: gs.map((g) => ({ id: g.id, name: g.name })),
     firmHistory: fh.map((h) => ({ firm_id: h.firm_id, from: h.from_period, to: h.to_period, by: h.by_user, at: h.at })),
-    fy, period: defaultPeriod(today),
+    fy, period: defaultPeriod(today), today,
   });
 });
 
@@ -379,13 +380,25 @@ workRoutes.patch('/clients/:id', requireModule('M2'), async (c) => {
       firmFrom = null;
     }
   }
+  const newFirm = o.firm_id;
+  if (firmFrom && firmFrom > todayTH().slice(0, 7)) delete o.firm_id; // ย้ายล่วงหน้า: ยังอยู่ บ.เดิมจนถึงงวดที่มีผล (Cron ย้ายให้)
   await clients.patch(c.env.DB, tid(c), cl.id, o);
-  if (firmFrom) await firmHistory.move(c.env.DB, tid(c), cl.id, o.firm_id!, firmFrom, (c.get('session').user.name || c.get('session').user.email));
-  const changed = CLIENT_FIELDS.filter((k) => k in o && o[k] !== cl[k]);
-  if (changed.length) await log(c, o.active === 0 && cl.active ? 'client.deactivate' : 'client.update', clientName(cl), firmFrom ? { fields: changed, from: (await firms.get(c.env.DB, tid(c), cl.firm_id))?.name ?? cl.firm_id, to: (await firms.get(c.env.DB, tid(c), o.firm_id!))?.name ?? o.firm_id, period: firmFrom } : { fields: changed });
+  if (firmFrom) await firmHistory.move(c.env.DB, tid(c), cl.id, newFirm!, firmFrom, (c.get('session').user.name || c.get('session').user.email));
+  const changed = [...CLIENT_FIELDS.filter((k) => k in o && o[k] !== cl[k]), ...(firmFrom && !('firm_id' in o) ? ['firm_id' as const] : [])];
+  if (changed.length) await log(c, o.active === 0 && cl.active ? 'client.deactivate' : 'client.update', clientName(cl), firmFrom ? { fields: changed, from: (await firms.get(c.env.DB, tid(c), cl.firm_id))?.name ?? cl.firm_id, to: (await firms.get(c.env.DB, tid(c), newFirm!))?.name ?? newFirm, period: firmFrom } : { fields: changed });
   return c.json({ ok: true });
 });
 
+workRoutes.post('/clients/:id/cancel-move', requireModule('M2'), async (c) => {
+  const cl = await mustClient(c, c.req.param('id'));
+  const cur = todayTH().slice(0, 7);
+  const hist = await firmHistory.forClient(c.env.DB, tid(c), cl.id);
+  const pend = hist.filter((h) => h.from_period > cur);
+  if (!pend.length) fail(400, 'ไม่มีการย้าย บ.บัญชีที่รออยู่');
+  await firmHistory.cancelPending(c.env.DB, tid(c), cl.id, cur);
+  await log(c, 'client.cancel_move', clientName(cl), { to: (await firms.get(c.env.DB, tid(c), pend[0].firm_id))?.name ?? pend[0].firm_id, period: pend[0].from_period });
+  return c.json({ ok: true });
+});
 workRoutes.post('/clients/:id/comments', requireModule('M2'), async (c) => {
   const cl = await mustClient(c, c.req.param('id'));
   const b = await c.req.json<{ body: string; follow_date?: string }>();
@@ -470,7 +483,8 @@ workRoutes.delete('/missing/:id', requireModule('M3'), async (c) => {
 
 /* =============== M4 งานประจำเดือนภาษี =============== */
 const blankMonthly = (cl: ClientRow, period: string): MonthlyRow => ({
-  tenant_id: cl.tenant_id, client_id: cl.id, period, pay_by: null, status: 'รอเอกสาร', docs: 'รอเอกสาร', fee_paid: 0, note: null, updated_by: null, updated_at: '', review_state: '', prepared_by: null, prepared_at: null, reviewed_by: null, reviewed_at: null, review_note: null,
+  tenant_id: cl.tenant_id, client_id: cl.id, period, pay_by: null, status: 'รอเอกสาร', docs: dueIn(cl, period) ? 'รอเอกสาร' : 'ไม่มีรายการ', // ลูกค้ารายปี: เดือนที่ไม่ได้ขอ = ไม่มีเอกสาร
+  fee_paid: 0, note: null, updated_by: null, updated_at: '', review_state: '', prepared_by: null, prepared_at: null, reviewed_by: null, reviewed_at: null, review_note: null,
   ...(Object.fromEntries(TAX_FIELDS.map((f) => [f.key, 0])) as Record<(typeof TAX_FIELDS)[number]['key'], number>),
 });
 

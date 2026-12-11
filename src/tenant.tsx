@@ -515,7 +515,7 @@ const ACTION_LABEL: Record<string, string> = {
   'admin.tenant.create': 'ทีม flowdee สร้างสำนักงาน', 'admin.tenant.update': 'ทีม flowdee แก้ไขแพ็กเกจ/วันที่', 'admin.tenant.extend': 'ต่ออายุ', 'admin.tenant.suspend': 'ทีม flowdee ระงับ', 'admin.tenant.resume': 'ทีม flowdee เปิดใช้งาน',
   'admin.tenant.cancel': 'ยกเลิก', 'admin.tenant.module': 'ทีม flowdee เปิด/ปิดโมดูล', 'admin.tenant.payment': 'บันทึกการชำระ', 'admin.tenant.reset_password': 'ทีม flowdee รีเซ็ตรหัสผ่าน', 'admin.support.start': 'ทีม flowdee เริ่มเข้าดู',
   'admin.tenant.purge': 'ทีม flowdee ลบสำนักงานถาวร', 'admin.plan.update': 'แก้ไขแพ็กเกจ', 'admin.admin.create': 'เพิ่มทีม flowdee', 'admin.admin.delete': 'ลบคนในทีม flowdee', 'setup.super_admin': 'ตั้งค่าระบบครั้งแรก (สร้างทีม flowdee คนแรก)',
-  'client.create': 'เพิ่มบริษัทลูกค้า', 'client.update': 'แก้ไขข้อมูลลูกค้า', 'client.deactivate': 'เลิกจ้างลูกค้า', 'client.import': 'นำเข้าลูกค้าจาก Excel',
+  'client.create': 'เพิ่มบริษัทลูกค้า', 'client.cancel_move': 'ยกเลิกการย้าย บ.บัญชี', 'client.update': 'แก้ไขข้อมูลลูกค้า', 'client.deactivate': 'เลิกจ้างลูกค้า', 'client.import': 'นำเข้าลูกค้าจาก Excel',
   'receipt.create': 'ออกใบรับ-ส่งเอกสาร', 'monthly.status': 'เปลี่ยนสถานะงานรายเดือน', 'series.update': 'ตั้งค่าเลขที่เอกสาร',
   'monthly.submit': 'ส่งตรวจงานภาษี', 'monthly.approve': 'อนุมัติงานภาษี', 'monthly.return': 'ตีกลับงานภาษี', 'monthly.review_reset': 'แก้ยอดหลังอนุมัติ (ต้องตรวจใหม่)',
   'post.news': 'ออกประกาศ', 'post.meet': 'บันทึกรายงานการประชุม', 'post.update': 'แก้ไขประกาศ/รายงานการประชุม', 'post.delete': 'ลบประกาศ/รายงานการประชุม',
@@ -526,7 +526,13 @@ const ACTION_LABEL: Record<string, string> = {
   'auditor.create': 'เพิ่มผู้สอบบัญชี', 'auditor.update': 'แก้ไขผู้สอบบัญชี', 'group.create': 'สร้างรอบปิดงบ', 'group.update': 'แก้ไขรอบปิดงบ', 'group.delete': 'ลบรอบปิดงบ',
 };
 /** แปลงรายละเอียด JSON ให้อ่านง่าย: คีย์ภาษาไทย คั่นด้วย · */
+const FIELD_TH: Record<string, string> = {
+  name: 'ชื่อ', prefix: 'ประเภท', firm_id: 'บ.บัญชี', owner_id: 'ผู้ปฏิบัติงาน', reviewer_id: 'ผู้ตรวจงาน', auditor_id: 'ผู้สอบบัญชี', bookkeeper_id: 'ผู้ทำบัญชี',
+  fee: 'ค่าบริการ', wht3: 'หัก ณ ที่จ่าย 3%', pay_by: 'ผู้ชำระภาษี', fy_end: 'วันสิ้นรอบบัญชี', tax_id: 'เลขผู้เสียภาษี', branch: 'สาขา', contact_name: 'ผู้ติดต่อ',
+  contact_phone: 'โทรศัพท์', contact_email: 'อีเมล', line_group: 'กลุ่ม LINE', address: 'ที่อยู่', note: 'หมายเหตุ', active: 'สถานะ',
+};
 const DETAIL_KEY: Record<string, string> = {
+  cycle: 'รอบการขอ', month: 'เดือนที่ขอ', yitems: 'รายการรายปี', day: 'วันที่ส่ง',
   period: 'งวด', status: 'สถานะ', client: 'ลูกค้า', items: 'รายการ', fy: 'ปีบัญชี', prefix: 'อักษรนำหน้า', fmt: 'รูปแบบ', reset: 'เริ่มนับใหม่', next: 'เลขถัดไป',
   fields: 'ช่องที่แก้', size: 'ขนาด (ไบต์)', files: 'จำนวนไฟล์', total_bytes: 'ขนาดรวม (ไบต์)', plan: 'แพ็กเกจ', is_trial: 'ทดลองใช้', starts: 'เริ่ม', expires: 'หมดอายุ',
   hours: 'ชั่วโมง', from: 'จาก', to: 'เป็น', role: 'บทบาท', email: 'อีเมล', name: 'ชื่อ',
@@ -549,6 +555,7 @@ export function detailText(v: string | null) {
       return x.replace(/\b(20\d{2})-(\d{2})-(\d{2})\b/g, (d) => fdate(d));
     };
     const val = (k: string, x: unknown): string => {
+      if (k === 'fields' && Array.isArray(x)) return x.map((f) => FIELD_TH[f as string] ?? f).join(', ');
       const y = be(k, x);
       if (Array.isArray(y)) return y.map((z) => val(k, z)).join(', ');
       if (y && typeof y === 'object') return Object.entries(y).map(([a, b]) => `${DETAIL_KEY[a] ?? a} ${val(a, b)}`).join(', ');

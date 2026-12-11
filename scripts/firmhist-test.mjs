@@ -1,4 +1,5 @@
-// ทดสอบประวัติ บ.บัญชี ของลูกค้า: node scripts/firmhist-test.mjs [baseUrl]
+// ทดสอบประวัติ บ.บัญชี ของลูกค้า: node scripts/firmhist-test.mjs [baseUrl] (ส่วนย้อนประวัติใช้ D1 local)
+import { execSync } from 'node:child_process';
 const BASE = process.argv[2] || 'http://127.0.0.1:8787';
 let pass = 0, failN = 0;
 const ok = (c, m, x) => { if (c) { pass++; console.log('  ✓', m); } else { failN++; console.log('  ✗', m, x !== undefined ? JSON.stringify(x).slice(0, 400) : ''); } };
@@ -27,17 +28,40 @@ r = await ow('PATCH', `/api/work/clients/${cid}`, { firm_id: B, firm_from: '2026
 ok(r.status === 400, 'งวดผิดรูปแบบถูกปฏิเสธ');
 r = await ow('PATCH', `/api/work/clients/${cid}`, { firm_id: B, firm_from: nxt(cur) });
 ok(r.status === 200, 'ย้ายไป บ.บี มีผลเดือนหน้า');
-r = await ow('PATCH', `/api/work/clients/${cid}`, { firm_id: C, firm_from: nxt(cur, 13) });
+r = await ow('GET', `/api/work/clients/${cid}`);
+ok(r.data.client.firm_id === A, 'ย้ายล่วงหน้า: เดือนนี้ยังอยู่ บ.เดิม (ย้ายเมื่อถึงงวด)', r.data.client.firm_id);
+r = await ow('POST', '/api/sales', { type: 'IV', firm_id: A, client_id: cid, doc_date: meta.today, items: [{ d: 'ค่าบริการงวดก่อนย้าย', q: 1, p: 100000, w: 0 }] });
+ok(r.status === 200, 'ยังออกใบแจ้งหนี้ในนาม บ.เดิมได้', r.data);
+r = await ow('DELETE', `/api/app/firms/${B}`);
+ok(r.status === 409, 'ลบ บ.ที่มีลูกค้าตั้งเวลาย้ายมาไม่ได้', r.data);
+// ยกเลิกการย้ายที่ตั้งไว้
+r = await ow('POST', `/api/work/clients/${cid}/cancel-move`);
+r = await ow('GET', `/api/work/clients/${cid}`);
+ok(r.status === 200 && r.data.firmHistory.length === 1 && !r.data.firmHistory[0].to && r.data.client.firm_id === A, 'ยกเลิกการย้าย → กลับเป็นประวัติเดิม', r.data.firmHistory);
+r = await ow('POST', `/api/work/clients/${cid}/cancel-move`);
+ok(r.status === 400, 'ไม่มีการย้ายรออยู่ → ยกเลิกไม่ได้');
+// ย้อนประวัติให้เหมือนอยู่ บ.A มาตั้งแต่ปีที่แล้ว (D1 local) แล้วย้ายมีผลเดือนนี้
+execSync(`npx wrangler d1 execute DB --local --command "UPDATE client_firm_history SET from_period = '2025-01' WHERE client_id = '${cid}'"`, { stdio: 'ignore' });
+r = await ow('PATCH', `/api/work/clients/${cid}`, { firm_id: B, firm_from: cur });
+r = await ow('GET', `/api/work/clients/${cid}`);
+ok(r.data.client.firm_id === B && r.data.firmHistory.length === 2, 'ย้ายมีผลเดือนนี้ → เปลี่ยน บ.ทันที', r.data.firmHistory);
+await ow('PATCH', `/api/work/clients/${cid}`, { fee: 300000 });
+r = await ow('GET', `/api/sales/monthly?period=${meta.defaultPeriod}`);
+ok(r.data.rows.find((x) => x.client_id === cid)?.firm_id === A, 'ใบแจ้งหนี้รายเดือนของงวดก่อนย้าย ออกในนาม บ.เดิม', r.data.rows.find((x) => x.client_id === cid));
+r = await ow('POST', '/api/sales/monthly', { period: meta.defaultPeriod, client_ids: [cid] });
+const ivm = (await ow('GET', `/api/sales?type=IV&client=${cid}`)).data.docs.find((d) => d.period === meta.defaultPeriod);
+ok(ivm?.firm_id === A, 'ออกใบแจ้งหนี้รายเดือนจริง → บ.เดิม + เลขที่ของ บ.เดิม', ivm);
+r = await ow('PATCH', `/api/work/clients/${cid}`, { firm_id: C, firm_from: nxt(cur, 12) });
 r = await ow('GET', `/api/work/clients/${cid}`);
 const h = r.data.firmHistory;
-ok(h.length === 3 && h[0].firm_id === A && h[0].to === cur && h[1].firm_id === B && h[1].from === nxt(cur) && h[1].to === nxt(cur, 12) && h[2].firm_id === C && !h[2].to, 'ไทม์ไลน์ A → B → C ช่วงเวลาต่อกันถูกต้อง', h);
-r = await ow('PATCH', `/api/work/clients/${cid}`, { firm_id: A, firm_from: cur });
+ok(h.length === 3 && h[0].firm_id === A && h[0].to === nxt(cur, -1 + 0).replace(/.*/, (x) => { const [y, m] = cur.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; }) && h[1].firm_id === B && h[1].from === cur && h[1].to === nxt(cur, 11) && h[2].firm_id === C && !h[2].to, 'ไทม์ไลน์ A → B → C (รอย้าย) ช่วงเวลาต่อกันถูกต้อง', h);
+r = await ow('PATCH', `/api/work/clients/${cid}`, { firm_id: C, firm_from: '2024-12' });
 ok(r.status === 400, 'ย้ายแล้ว ห้ามตั้งงวดที่มีผลก่อนเดือนแรก', r.data);
 r = await ow('PATCH', `/api/work/clients/${cid}`, { name: 'ย้ายพอร์ต (แก้ชื่อ)' });
 ok((await ow('GET', `/api/work/clients/${cid}`)).data.firmHistory.length === 3, 'แก้ข้อมูลอื่นไม่เพิ่มประวัติ');
 r = await ow('GET', `/api/work/clients?was=${A}`);
-ok(r.data.clients.length === 1 && r.data.clients[0].id === cid && r.data.clients[0].past_firms.includes(A) && r.data.clients[0].past_firms.includes(B), 'กรองลูกค้าที่เคยอยู่ บ.A + บอก บ.ที่เคยอยู่', r.data.clients.map((x) => x.past_firms));
-r = await ow('GET', `/api/work/clients?was=${C}`);
+ok(r.data.clients.length === 1 && r.data.clients[0].id === cid && r.data.clients[0].past_firms.includes(A), 'กรองลูกค้าที่เคยอยู่ บ.A + บอก บ.ที่เคยอยู่', r.data.clients.map((x) => x.past_firms));
+r = await ow('GET', `/api/work/clients?was=${B}`);
 ok(r.data.clients.length === 0, 'บ.ปัจจุบันไม่นับเป็น "เคยอยู่"');
 r = await ow('GET', '/api/app/audit');
 ok(r.data.audit.some((a) => a.action === 'client.update' && /บริษัท บีบัญชี/.test(a.detail ?? '')), 'บันทึกการแก้ไขเก็บชื่อ บ.ที่ย้ายจาก/ไป');

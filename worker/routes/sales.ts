@@ -2,7 +2,7 @@
 import { Hono, type Context } from 'hono';
 import { requireModule, requireTenant, type TEnv } from '../lib/tenant';
 import { audit, files, firms, users } from '../lib/repo';
-import { clients, monthly, series, type ClientRow, type MonthlyRow } from '../lib/repo-work';
+import { clients, firmHistory, monthly, series, type ClientRow, type MonthlyRow } from '../lib/repo-work';
 import { items as itemsOf, refsOf, sales, type SaleInput, type SaleRow } from '../lib/repo-sales';
 import { clientIp, fail, isYmd, nowIso, optStr, str } from '../lib/util';
 import { pubFile } from './app';
@@ -172,7 +172,11 @@ async function validate(c: Context<TEnv>, b: Body, type: SaleType, firmId: strin
     cl = await mustClient(c, b.client_id!);
   }
   if (!(await firms.get(c.env.DB, tid(c), firmId))) fail(400, 'ไม่พบ บ.บัญชี');
-  if (cl && type !== 'PV' && cl.firm_id !== firmId) fail(400, 'ลูกค้ารายนี้อยู่คนละ บ.บัญชี กับเอกสาร');
+  if (cl && type !== 'PV' && cl.firm_id !== firmId) {
+    // ลูกค้าที่ย้าย บ.บัญชี: ยังออกเอกสารในนาม บ.ที่เคยดูแล (เช่น ค่าบริการงวดก่อนย้าย) ได้
+    const hist = await firmHistory.forClient(c.env.DB, tid(c), cl.id);
+    if (!hist.some((h) => h.firm_id === firmId)) fail(400, 'ลูกค้ารายนี้อยู่คนละ บ.บัญชี กับเอกสาร');
+  }
   return { due, items, cl };
 }
 
@@ -326,15 +330,16 @@ salesRoutes.get('/monthly', async (c) => {
   const period = c.req.query('period') ?? '';
   if (!isPeriod(period)) fail(400, 'งวดไม่ถูกต้อง');
   const firm = c.req.query('firm') || null;
-  const [cls, rows, ivs] = await Promise.all([clients.list(c.env.DB, tid(c), false, firm), monthly.forPeriod(c.env.DB, tid(c), period), sales.monthlyIv(c.env.DB, tid(c), period)]);
+  const [cls, rows, ivs, fh] = await Promise.all([clients.list(c.env.DB, tid(c), false, firm), monthly.forPeriod(c.env.DB, tid(c), period), sales.monthlyIv(c.env.DB, tid(c), period), firmHistory.all(c.env.DB, tid(c))]);
   const mBy = new Map(rows.map((r) => [r.client_id, r])), ivBy = new Map(ivs.map((v) => [v.client_id, v]));
+  const firmOf = (cl: ClientRow) => firmHistory.firmAt(fh.filter((h) => h.client_id === cl.id), period) ?? cl.firm_id; // บ.บัญชีที่ดูแลในงวดนั้น
   return c.json({
     period,
     rows: cls.map((cl) => {
       const its = monthlyItems(cl, mBy.get(cl.id) ?? blankM(cl, period), period);
       const iv = ivBy.get(cl.id);
       const net = its.reduce((a, i) => a + Math.round(i.q * i.p) - Math.round((i.q * i.p * i.w) / 100), 0);
-      return { client_id: cl.id, name: clientName(cl), firm_id: cl.firm_id, owner_id: cl.owner_id, items: its, net, iv: iv ? { id: iv.id, doc_no: iv.doc_no, net: iv.net, paid: iv.paid } : null };
+      return { client_id: cl.id, name: clientName(cl), firm_id: firmOf(cl), owner_id: cl.owner_id, items: its, net, iv: iv ? { id: iv.id, doc_no: iv.doc_no, net: iv.net, paid: iv.paid } : null };
     }),
   });
 });
@@ -348,9 +353,10 @@ async function upsertMonthly(c: Context<TEnv>, cl: ClientRow, period: string, da
     await sales.update(c.env.DB, tid(c), existing.id, { items: its, vat: false, due_date: due, label });
     return { id: existing.id, doc_no: existing.doc_no, updated: true };
   }
-  const docNo = await series.take(c.env.DB, tid(c), cl.firm_id, 'IV', date);
+  const firmId = firmHistory.firmAt(await firmHistory.forClient(c.env.DB, tid(c), cl.id), period) ?? cl.firm_id; // งวดก่อนย้าย = บ.เดิม
+  const docNo = await series.take(c.env.DB, tid(c), firmId, 'IV', date);
   const id = await sales.create(c.env.DB, tid(c), {
-    type: 'IV', firm_id: cl.firm_id, doc_no: docNo, doc_date: date, due_date: due, client_id: cl.id, vendor: null, cat: null,
+    type: 'IV', firm_id: firmId, doc_no: docNo, doc_date: date, due_date: due, client_id: cl.id, vendor: null, cat: null,
     items: its, vat: false, note: null, label, status: '', period, via: null, refs: [], created_by: uid(c),
   });
   return { id, doc_no: docNo, updated: false };

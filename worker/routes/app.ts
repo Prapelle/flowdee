@@ -182,6 +182,8 @@ appRoutes.delete('/firms/:id', manage, async (c) => {
   if ((await firms.count(c.env.DB, t.tenant.id)) <= 1) fail(400, 'ต้องมี บ.บัญชีอย่างน้อย 1 แห่ง');
   const used = await clients.countForFirm(c.env.DB, t.tenant.id, f.id);
   if (used) fail(409, `ยังมีบริษัทลูกค้า ${used} รายอยู่ภายใต้ บ.บัญชีนี้ ย้ายลูกค้าไป บ.บัญชีอื่นก่อนลบ`);
+  const pending = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM client_firm_history WHERE tenant_id = ? AND firm_id = ? AND to_period IS NULL').bind(t.tenant.id, f.id).first<{ n: number }>();
+  if (pending?.n) fail(409, `มีลูกค้า ${pending.n} รายตั้งเวลาย้ายมา บ.บัญชีนี้ไว้ ยกเลิกการย้ายก่อนลบ`);
   await firms.remove(c.env.DB, t.tenant.id, f.id);
   await log(c, 'firm.delete', f.name);
   return c.json({ ok: true });

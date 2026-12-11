@@ -1,6 +1,7 @@
 // ทดสอบหน้าจอย้าย บ.บัญชี + ประวัติ + ตัวกรอง "เคยอยู่"
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
+import { execSync } from 'node:child_process';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright');
 const BASE = process.argv[2] || 'http://127.0.0.1:8787';
 const OUT = '.ui-shots'; fs.mkdirSync(OUT, { recursive: true });
@@ -35,8 +36,16 @@ await p.screenshot({ path: `${OUT}/firm-move.png` });
 await md.getByRole('button', { name: 'บันทึก' }).click();
 await p.getByText('ประวัติ บ.บัญชี').waitFor();
 const tl = await p.locator('.ant-descriptions-item', { hasText: 'ประวัติ บ.บัญชี' }).innerText();
-ok(/บีบัญชี/.test(tl) && /ปัจจุบัน/.test(tl) && /→/.test(tl), 'Profile แสดงไทม์ไลน์ บ.บัญชี', tl);
+ok(/บีบัญชี/.test(tl) && /จะย้ายตั้งแต่/.test(tl) && /ยกเลิกการย้าย/.test(tl), 'Profile แสดงการย้ายที่รออยู่ + ปุ่มยกเลิก', tl);
 await p.screenshot({ path: `${OUT}/firm-history.png` });
+await p.getByRole('button', { name: 'ยกเลิกการย้าย' }).click();
+await p.locator('.ant-popover:visible').getByRole('button', { name: 'ยกเลิกการย้าย' }).click();
+await p.getByText('ยกเลิกการย้ายแล้ว').waitFor();
+ok(await p.getByText('ประวัติ บ.บัญชี').count() === 0, 'ยกเลิกการย้าย → ไทม์ไลน์หายไป');
+// ย้อนประวัติ (D1 local) แล้วย้ายมีผลเดือนนี้ เพื่อดูตาราง/ตัวกรอง "เคยอยู่"
+execSync(`npx wrangler d1 execute DB --local --command "UPDATE client_firm_history SET from_period = '2025-01' WHERE client_id = '${cid}'"`, { stdio: 'ignore' });
+const B = (await ow('GET', '/api/work/meta')).firms.find((f) => f.short_name === 'บีบัญชี').id;
+await ow('PATCH', `/api/work/clients/${cid}`, { firm_id: B, firm_from: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7) });
 await p.goto(BASE + '/clients'); await p.waitForLoadState('networkidle');
 ok(await p.getByRole('row', { name: /ย้ายพอร์ต/ }).getByText(/เคยอยู่/).count() === 1, 'ตารางบอก บ.บัญชีที่เคยอยู่');
 await p.locator('.ant-select', { has: p.getByRole('combobox', { name: 'เคยอยู่ บ.บัญชี' }) }).click();

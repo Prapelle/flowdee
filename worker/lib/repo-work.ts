@@ -246,6 +246,17 @@ export const firmHistory = {
   forClient: (db: DB, tenantId: string, clientId: string) =>
     all<FirmHistRow>(db, 'SELECT * FROM client_firm_history WHERE tenant_id = ? AND client_id = ? ORDER BY from_period, at', tenantId, clientId),
   all: (db: DB, tenantId: string) => all<FirmHistRow>(db, 'SELECT * FROM client_firm_history WHERE tenant_id = ? ORDER BY from_period, at', tenantId),
+  /** บ.บัญชีของลูกค้าในงวดนั้น (ตามประวัติ) */
+  firmAt: (hist: FirmHistRow[], period: string) => hist.find((h) => h.from_period <= period && (!h.to_period || h.to_period >= period))?.firm_id ?? null,
+  /** ย้ายที่ตั้งเวลาไว้: ถึงงวดที่มีผลแล้ว ให้เปลี่ยน บ.บัญชีของลูกค้าตามประวัติ (เรียกจาก Cron ทุกวัน) */
+  applyDue: (db: DB, curPeriod: string, tenantId?: string) => db.prepare(`UPDATE clients SET firm_id = (SELECT h.firm_id FROM client_firm_history h WHERE h.client_id = clients.id AND h.to_period IS NULL ORDER BY h.from_period DESC LIMIT 1), updated_at = ?
+    WHERE ${tenantId ? 'tenant_id = ? AND ' : ''}EXISTS (SELECT 1 FROM client_firm_history h WHERE h.client_id = clients.id AND h.to_period IS NULL AND h.from_period <= ? AND h.firm_id <> clients.firm_id)`)
+    .bind(...[nowIso(), ...(tenantId ? [tenantId] : []), curPeriod]).run(),
+  /** ยกเลิกการย้ายที่ตั้งเวลาไว้ (งวดที่มีผลยังไม่ถึง) */
+  cancelPending: (db: DB, tenantId: string, clientId: string, curPeriod: string) => db.batch([
+    db.prepare('DELETE FROM client_firm_history WHERE tenant_id = ? AND client_id = ? AND from_period > ?').bind(tenantId, clientId, curPeriod),
+    db.prepare(`UPDATE client_firm_history SET to_period = NULL WHERE id = (SELECT id FROM client_firm_history WHERE tenant_id = ? AND client_id = ? ORDER BY from_period DESC LIMIT 1)`).bind(tenantId, clientId),
+  ]),
   /** ย้ายลูกค้าไป บ.บัญชีใหม่ มีผลตั้งแต่งวด from: ปิดช่วงเดิมที่เดือนก่อนหน้า แล้วเปิดช่วงใหม่ */
   move: (db: DB, tenantId: string, clientId: string, firmId: string, from: string, byUser: string) => db.batch([
     db.prepare('DELETE FROM client_firm_history WHERE tenant_id = ? AND client_id = ? AND from_period >= ?').bind(tenantId, clientId, from),

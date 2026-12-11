@@ -2,7 +2,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  Alert, App, AutoComplete, Badge, Grid, Button, Card, Checkbox, Col, DatePicker, Descriptions, Empty, Form, Input, InputNumber, List, Modal, Popover, Progress, Row, Segmented, Select, Space,
+  Alert, App, AutoComplete, Badge, Grid, Button, Popconfirm, Card, Checkbox, Col, DatePicker, Descriptions, Empty, Form, Input, InputNumber, List, Modal, Popover, Progress, Row, Segmented, Select, Space,
   Statistic, Switch, Table, Tabs, Tag, Timeline, Typography, Upload,
 } from 'antd';
 import { BellOutlined, CalendarOutlined, CheckOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, ImportOutlined, PaperClipOutlined, PlusOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
@@ -295,7 +295,7 @@ export function ClientForm({ initial, groupId, onDone, onCancel }: { initial?: C
       <Row gutter={12}>
         <Col xs={24} md={8}><Form.Item name="firm_id" label="อยู่ภายใต้ บ.บัญชี" rules={[{ required: true }]} extra={watchFirm ? (initial?.id && watchFirm !== initial.firm_id ? `ย้ายจาก ${firmShort(meta, initial.firm_id)} → ${firmShort(meta, watchFirm)} (เอกสารที่ออกแล้วยังเป็นของ บ.บัญชีเดิม)` : `ใบรับเอกสารของลูกค้ารายนี้จะใช้เลขที่ของ ${firmShort(meta, watchFirm)}`) : undefined}><Select {...sel} options={meta?.firms.map((f) => ({ value: f.id, label: f.name }))} /></Form.Item></Col>
         {initial?.id && watchFirm && watchFirm !== initial.firm_id && (
-          <Col xs={24} md={6}><Form.Item name="firm_from" label="ย้าย บ.บัญชี มีผลตั้งแต่งวด" initialValue={dayjs().startOf('month')} rules={[{ required: true, message: 'เลือกงวด' }]} extra="งวดก่อนหน้านี้นับเป็นของ บ.บัญชีเดิม">
+          <Col xs={24} md={6}><Form.Item name="firm_from" label="ย้าย บ.บัญชี มีผลตั้งแต่งวด" initialValue={dayjs().startOf('month')} rules={[{ required: true, message: 'เลือกงวด' }]} extra="งวดก่อนหน้านี้นับเป็นของ บ.บัญชีเดิม · ถ้าเลือกเดือนข้างหน้า ระบบย้ายให้เองเมื่อถึงงวดนั้น">
             <DatePicker picker="month" format="MMMM BBBB" style={{ width: '100%' }} allowClear={false} />
           </Form.Item></Col>
         )}
@@ -692,10 +692,15 @@ export function ClientProfile() {
             <Space size={[4, 4]} wrap>
               {data.firmHistory.map((h: any, i: number) => (
                 <span key={i}>{i > 0 && <Typography.Text type="secondary"> → </Typography.Text>}
-                  <Tag color={h.to ? 'default' : 'green'} style={{ marginInlineEnd: 0 }}>{firmShort(meta, h.firm_id) || 'บ.บัญชีที่ลบแล้ว'}</Tag>
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}> {periodLabel(h.from)} – {h.to ? periodLabel(h.to) : 'ปัจจุบัน'}</Typography.Text>
+                  <Tag color={h.from > data.today.slice(0, 7) ? 'orange' : h.to ? 'default' : 'green'} style={{ marginInlineEnd: 0 }}>{firmShort(meta, h.firm_id) || 'บ.บัญชีที่ลบแล้ว'}</Tag>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}> {h.from > data.today.slice(0, 7) ? `จะย้ายตั้งแต่ ${periodLabel(h.from)}` : `${periodLabel(h.from)} – ${h.to ? periodLabel(h.to) : 'ปัจจุบัน'}`}</Typography.Text>
                 </span>
               ))}
+              {canWrite && data.firmHistory.some((h: any) => h.from > data.today.slice(0, 7)) && (
+                <Popconfirm title="ยกเลิกการย้าย บ.บัญชีที่ตั้งไว้?" okText="ยกเลิกการย้าย" cancelText="ไม่" onConfirm={async () => { try { await api.post(`/work/clients/${c.id}/cancel-move`); message.success('ยกเลิกการย้ายแล้ว'); reload(); } catch (e) { message.error(errMsg(e)); } }}>
+                  <Button size="small" type="link">ยกเลิกการย้าย</Button>
+                </Popconfirm>
+              )}
             </Space>
           </Descriptions.Item>
         )}
