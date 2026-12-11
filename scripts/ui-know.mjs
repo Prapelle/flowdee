@@ -18,7 +18,7 @@ p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m
 await p.goto(BASE + '/login'); await p.getByLabel('อีเมล').fill(oEmail); await p.getByLabel('รหัสผ่าน').fill('Owner12345'); await p.getByRole('button', { name: 'เข้าสู่ระบบ' }).click(); await p.getByText(/^สวัสดี/).waitFor();
 await p.goto(BASE + '/km/know'); await p.getByRole('heading', { name: 'คลังความรู้' }).waitFor(); await p.waitForTimeout(400);
 const menu = await p.locator('.ant-layout-sider .ant-menu').first().innerText();
-const seq = ['ประกาศ', 'รายงานการประชุม', 'ความรู้', 'คลังความรู้', 'คลังความรู้ภาษาอังกฤษ', 'สำนักงานบัญชีคุณภาพ', 'แผนพัฒนาบุคลากร', 'บันทึกเหตุการณ์และปฏิบัติงานประจำวัน'];
+const seq = ['ประกาศ', 'บุคคล', 'รายงานการประชุม', 'ความรู้', 'คลังความรู้', 'คลังความรู้ภาษาอังกฤษ', 'สำนักงานบัญชีคุณภาพ', 'แผนพัฒนาบุคลากร', 'บันทึกเหตุการณ์และปฏิบัติงานประจำวัน'];
 const lines = menu.split('\n').map((x) => x.trim()).filter(Boolean);
 const start = lines.indexOf('ประกาศ');
 ok(JSON.stringify(lines.slice(start, start + seq.length)) === JSON.stringify(seq), 'ลำดับเมนูทีมและความรู้ตรงตามที่กำหนด', lines.slice(start, start + 9));
