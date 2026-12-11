@@ -3,13 +3,13 @@ import { Hono, type Context } from 'hono';
 import { requireModule, requireTenant, type TEnv } from '../lib/tenant';
 import { audit, files, firms, users } from '../lib/repo';
 import { clients, series } from '../lib/repo-work';
-import { hr, logbook, posts, qa, words, type PlanRow } from '../lib/repo-km';
+import { ATT_NUM, attendance, hr, logbook, posts, qa, words, type AttRow, type PlanRow } from '../lib/repo-km';
 import { clientIp, fail, isYmd, optStr, str } from '../lib/util';
 import { pubFile } from './app';
 import { todayTH } from '../../shared/catalog';
 import { formatDocNo } from '../../shared/accounting';
 import { pushToUsers } from '../lib/notify';
-import { BOARDS, ENG_CATS, HR_RESULT, HR_STATUS, HR_TONES, HR_TYPES, LOG_STATUS, POS, QA_CATS, QA_PAGES, type BoardKind } from '../../shared/km';
+import { ATT_DEFAULT, attCycle, LEAVE_TYPES, type AttSettings, BOARDS, ENG_CATS, HR_RESULT, HR_STATUS, HR_TONES, HR_TYPES, LOG_STATUS, POS, QA_CATS, QA_PAGES, type BoardKind } from '../../shared/km';
 
 export const kmRoutes = new Hono<TEnv>();
 kmRoutes.use('*', requireTenant);
@@ -295,5 +295,73 @@ kmRoutes.delete('/log/:id', requireModule('M10'), async (c) => {
   if (!l) fail(404, 'ไม่พบบันทึก');
   if (l!.user_id !== uid(c) && !isManager(c)) fail(403, 'ลบได้เฉพาะบันทึกของตัวเอง', 'forbidden');
   await logbook.remove(c.env.DB, tid(c), l!.id);
+  return c.json({ ok: true });
+});
+
+/* =============== M10 บุคคล: การมาทำงาน / วันลา / คะแนน (แก้ได้เฉพาะผู้ดูแล) =============== */
+async function attSettings(db: D1Database, t: string): Promise<AttSettings> {
+  const r = await db.prepare('SELECT value FROM app_settings WHERE key = ?').bind(`att:${t}`).first<{ value: string }>();
+  const v = r ? (JSON.parse(r.value) as Partial<AttSettings>) : {};
+  return { ...ATT_DEFAULT, ...v, quotas: { ...ATT_DEFAULT.quotas, ...(v.quotas ?? {}) } };
+}
+const isCycle = (v: string) => v === 'all' || /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+kmRoutes.get('/people', requireModule('M10'), async (c) => {
+  const db = c.env.DB, t = tid(c), s = await attSettings(db, t), cur = attCycle(s, todayTH());
+  const q = c.req.query('cycle');
+  const cycle = q && isCycle(q) ? q : cur;
+  const [us, rows, cycles] = await Promise.all([users.listTenant(db, t), attendance.forCycle(db, t, cycle), attendance.cycles(db, t)]);
+  const byU = new Map(rows.map((r) => [r.user_id, r]));
+  const mgr = isManager(c);
+  const list = us.filter((u) => !u.deleted_at && (u.active || byU.has(u.id))).filter((u) => mgr || u.id === uid(c)); // พนักงานเห็นเฉพาะของตัวเอง
+  return c.json({
+    settings: s, cycle, current: cur, cycles: [...new Set([cur, ...cycles])].sort().reverse(), canEdit: mgr,
+    rows: list.map((u) => {
+      const r = byU.get(u.id);
+      const q2 = (k: string) => (r?.[`${k}_q` as keyof AttRow] as number | null | undefined) ?? s.quotas[k as keyof AttSettings['quotas']];
+      const leaves = LEAVE_TYPES.map((l) => ({ key: l.key, quota: q2(l.key), used: (r?.[`${l.key}_used` as keyof AttRow] as number | undefined) ?? 0 }));
+      return {
+        user_id: u.id, name: u.name || u.email, role: u.role, active: !!u.active,
+        present: r?.present ?? 0, late: r?.late ?? 0, absent: r?.absent ?? 0, leave_req: r?.leave_req ?? 0, leave_ok: r?.leave_ok ?? 0,
+        leaves, leave: leaves.reduce((a, l) => a + l.used, 0),
+        over: leaves.reduce((a, l) => a + Math.max(0, l.used - l.quota), 0),
+        remain: leaves.reduce((a, l) => a + Math.max(0, l.quota - l.used), 0),
+        score: r?.score ?? null, note: r?.note ?? null, updated_by: r?.updated_by ?? null, updated_at: r?.updated_at ?? null,
+      };
+    }),
+  });
+});
+kmRoutes.put('/people/settings', requireModule('M10'), async (c) => {
+  mustManager(c);
+  const b = await c.req.json<Partial<AttSettings>>();
+  if (!['year', 'month', 'never'].includes(String(b.reset))) fail(400, 'รอบรีเซตไม่ถูกต้อง');
+  const month = Number(b.month ?? 1);
+  if (!Number.isInteger(month) || month < 1 || month > 12) fail(400, 'เดือนเริ่มรอบไม่ถูกต้อง');
+  const quotas = { ...ATT_DEFAULT.quotas };
+  for (const l of LEAVE_TYPES) {
+    const n = Number(b.quotas?.[l.key] ?? l.def);
+    if (!Number.isInteger(n) || n < 0 || n > 365) fail(400, `สิทธิ์${l.name}ต้องเป็นจำนวนเต็ม 0–365 วัน`);
+    quotas[l.key] = n;
+  }
+  const s: AttSettings = { reset: b.reset as AttSettings['reset'], month, quotas };
+  await c.env.DB.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(`att:${tid(c)}`, JSON.stringify(s)).run();
+  await log(c, 'people.settings', null, { reset: s.reset, month: s.month, ...s.quotas });
+  return c.json({ ok: true, settings: s, current: attCycle(s, todayTH()) });
+});
+kmRoutes.put('/people/:userId/:cycle', requireModule('M10'), async (c) => {
+  mustManager(c);
+  const u = await mustUser(c, c.req.param('userId'));
+  const cycle = c.req.param('cycle');
+  if (!isCycle(cycle)) fail(400, 'รอบไม่ถูกต้อง');
+  const b = await c.req.json<Record<string, unknown>>();
+  const row = { tenant_id: tid(c), user_id: u.id, cycle, note: optStr(b.note, 500), updated_by: me(c), updated_at: new Date().toISOString() } as AttRow;
+  for (const k of ATT_NUM) {
+    const v = b[k];
+    if (v === null || v === undefined || v === '') { row[k] = k.endsWith('_q') || k === 'score' ? null : 0; continue; }
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < (k === 'score' ? -9999 : 0) || n > 9999) fail(400, 'กรอกเป็นจำนวนเต็ม');
+    row[k] = n;
+  }
+  await attendance.save(c.env.DB, row);
+  await log(c, 'people.update', u.name || u.email, { cycle });
   return c.json({ ok: true });
 });

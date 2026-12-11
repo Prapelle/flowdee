@@ -283,5 +283,6 @@ export async function tenantDump(db: DB, tenantId: string) {
     hr_basic: await q('SELECT * FROM hr_basic WHERE tenant_id = ?'),
     hr_plans: await q('SELECT * FROM hr_plans WHERE tenant_id = ?'),
     logbook: await q('SELECT * FROM logbook WHERE tenant_id = ?'),
+    attendance: await q('SELECT * FROM attendance WHERE tenant_id = ? ORDER BY cycle, user_id'),
   };
 }

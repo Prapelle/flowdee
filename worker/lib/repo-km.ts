@@ -140,4 +140,15 @@ export const logbook = {
   remove: (db: DB, tenantId: string, id: string) => run(db, 'DELETE FROM logbook WHERE id = ? AND tenant_id = ?', id, tenantId),
 };
 
-export const PHASE3_TABLES = ['sales_docs', 'logbook', 'hr_plans', 'hr_basic', 'hr_profiles', 'qa_docs', 'eng_words', 'posts'];
+export const PHASE3_TABLES = ['attendance', 'sales_docs', 'logbook', 'hr_plans', 'hr_basic', 'hr_profiles', 'qa_docs', 'eng_words', 'posts'];
+
+/* ---------------- M10 บุคคล ---------------- */
+export const ATT_NUM = ['present', 'late', 'absent', 'leave_req', 'leave_ok', 'sick_q', 'sick_used', 'personal_q', 'personal_used', 'vac_q', 'vac_used', 'score'] as const;
+export type AttRow = { tenant_id: string; user_id: string; cycle: string; note: string | null; updated_by: string | null; updated_at: string } & Record<(typeof ATT_NUM)[number], number | null>;
+export const attendance = {
+  forCycle: (db: DB, tenantId: string, cycle: string) => all<AttRow>(db, 'SELECT * FROM attendance WHERE tenant_id = ? AND cycle = ?', tenantId, cycle),
+  cycles: async (db: DB, tenantId: string) => (await all<{ cycle: string }>(db, 'SELECT DISTINCT cycle FROM attendance WHERE tenant_id = ? ORDER BY cycle DESC', tenantId)).map((r) => r.cycle),
+  save: (db: DB, r: AttRow) => run(db, `INSERT INTO attendance (tenant_id, user_id, cycle, ${ATT_NUM.join(', ')}, note, updated_by, updated_at) VALUES (?,?,?,${ATT_NUM.map(() => '?').join(',')},?,?,?)
+      ON CONFLICT(tenant_id, user_id, cycle) DO UPDATE SET ${ATT_NUM.map((k) => `${k} = excluded.${k}`).join(', ')}, note = excluded.note, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+    r.tenant_id, r.user_id, r.cycle, ...ATT_NUM.map((k) => r[k]), r.note, r.updated_by, r.updated_at),
+};

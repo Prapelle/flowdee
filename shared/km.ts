@@ -69,3 +69,30 @@ export const hrs = (x: number) => { const H = Math.floor(x), M = Math.round((x -
 export const hoursText = (p: PlanLike) => ([[p.acc, 'บัญชี'], [p.eth, 'จรรยาบรรณ'], [p.oth, 'อื่นๆ']] as [number, string][]).filter((x) => x[0]).map((x) => `${x[1]} ${hrs(x[0])} ชม.`).join('\n') || 'N/A';
 export const budgetText = (b: number) => (b ? b.toLocaleString('th-TH') : 'ฟรี');
 export const hrHours = (l: PlanLike[]) => l.reduce((a, p) => ({ acc: a.acc + p.acc, eth: a.eth + p.eth, oth: a.oth + p.oth }), { acc: 0, eth: 0, oth: 0 });
+
+/* ---------- M10 บุคคล (การมาทำงานและวันลา) ---------- */
+export const LEAVE_TYPES = [
+  { key: 'sick', name: 'ลาป่วย', def: 30 },
+  { key: 'personal', name: 'ลากิจ', def: 6 },
+  { key: 'vac', name: 'พักร้อน', def: 6 },
+] as const;
+export type LeaveKey = (typeof LEAVE_TYPES)[number]['key'];
+export interface AttSettings { reset: 'year' | 'month' | 'never'; month: number; quotas: Record<LeaveKey, number> }
+export const ATT_DEFAULT: AttSettings = { reset: 'year', month: 1, quotas: { sick: 30, personal: 6, vac: 6 } };
+/** รอบที่วันนั้นอยู่: รายปีเริ่มเดือน month · รายเดือน · ไม่รีเซต (all) */
+export function attCycle(s: AttSettings, ymd: string): string {
+  if (s.reset === 'never') return 'all';
+  const y = Number(ymd.slice(0, 4)), m = Number(ymd.slice(5, 7));
+  if (s.reset === 'month') return ymd.slice(0, 7);
+  const sy = m >= s.month ? y : y - 1;
+  return `${sy}-${String(s.month).padStart(2, '0')}`;
+}
+const TH_M = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+/** ชื่อรอบสำหรับแสดง เช่น ม.ค. 2569 – ธ.ค. 2569 */
+export function attCycleLabel(cycle: string, reset: AttSettings['reset']): string {
+  if (cycle === 'all') return 'ทั้งหมด (ไม่รีเซต)';
+  const y = Number(cycle.slice(0, 4)), m = Number(cycle.slice(5, 7));
+  if (reset === 'month') return `${TH_M[m - 1]} ${y + 543}`;
+  const em = m === 1 ? 12 : m - 1, ey = m === 1 ? y : y + 1;
+  return `${TH_M[m - 1]} ${y + 543} – ${TH_M[em - 1]} ${ey + 543}`;
+}
