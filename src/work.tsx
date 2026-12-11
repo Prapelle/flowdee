@@ -18,7 +18,7 @@ const ClientDocreqCard = lazy(() => import('./docreq').then((m) => ({ default: m
 const DocreqSettings = lazy(() => import('./docreq').then((m) => ({ default: m.DocreqSettings })));
 const ClientFinance = lazy(() => import('./sales').then((m) => ({ default: m.ClientFinance })));
 import {
-  baht, CLIENT_PREFIXES, clientName, FILE_CATS, FORMS, missingMessage, mTone, periodLabel, RESETS, thDate,
+  baht, CLIENT_PREFIXES, clientName, FILE_CATS, FORMS, formApplies, missingMessage, mTone, periodLabel, RESETS, thDate,
   MONTH_SHORT,
 } from '../shared/accounting';
 import { FormCell, GroupsPanel, MonthlyDrawer, MonthlyStatusTag, ReceiptModal, ReceiptTable, StepsEditor } from './work2';
@@ -783,7 +783,7 @@ export function ClientProfile() {
   const yearlyTab = (
     <Space direction="vertical" style={{ width: '100%' }} size="middle">
       <Row gutter={[8, 8]}>
-        {FORMS.map((f, i) => (
+        {FORMS.map((f, i) => formApplies(c.prefix, f.key) && (
           <Col xs={12} md={8} xl={4} key={f.key}><Card size="small" title={f.name}><FormCell f={y.forms[i]} today={today} /></Card></Col>
         ))}
       </Row>

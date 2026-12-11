@@ -31,7 +31,7 @@ await p.getByRole('row', { name: /ผู้ดูแลเอ/ }).getByText(`cha
 ok(true, 'เจ้าของแก้ไขอีเมลผู้ใช้ได้');
 await p.getByRole('row', { name: /แฟร์/ }).getByRole('button', { name: /^(delete )?ลบ$/ }).click();
 const dm = p.locator('.ant-modal:visible');
-ok(await dm.getByText('(1 ราย)').count() === 1, 'หน้าต่างลบแสดงจำนวนลูกค้าที่ต้องโอน');
+ok(await dm.getByText('(1 ราย)').waitFor({ timeout: 8000 }).then(() => true, () => false), 'หน้าต่างลบแสดงจำนวนลูกค้าที่ต้องโอน');
 await dm.locator('.ant-select').first().click();
 await p.locator('.ant-select-item-option', { hasText: 'ผู้ดูแลเอ' }).click();
 await p.screenshot({ path: `${OUT}/users-delete.png` });

@@ -4,7 +4,7 @@ import { getVapid, sendPush, type PushPayload } from './webpush';
 import { newId, nowIso } from './util';
 import { loadTenantCtx } from './tenant';
 import { tenants } from './repo';
-import { buildNotices } from './notices';
+import { buildNotices, collapseDocreq } from './notices';
 import { todayTH } from '../../shared/catalog';
 
 export interface SubRow { id: string; user_id: string; tenant_id: string | null; endpoint: string; p256dh: string; auth: string; ua: string | null; digest: number; instant: number; created_at: string; last_ok_at: string | null }
@@ -67,8 +67,9 @@ export async function runMorningDigest(env: Env) {
     const users = (await db.prepare(`SELECT DISTINCT u.id, u.role FROM push_subs s JOIN users u ON u.id = s.user_id WHERE s.tenant_id = ? AND s.digest = 1 AND u.active = 1`).bind(tId).all<{ id: string; role: string }>()).results;
     for (const u of users) {
       const manager = u.role === 'owner' || u.role === 'admin';
-      const mine = notices.filter((n) => n.owner_id === u.id || (manager && n.type === 'plan'));
-      const list = manager ? notices : mine;
+      const all = collapseDocreq(notices, u.id);
+      const mine = all.filter((n) => n.owner_id === u.id || (manager && n.type === 'plan'));
+      const list = manager ? all : mine;
       if (!list.length) continue;
       const cnt = (k: string) => list.filter((n) => n.kind === k).length;
       const head = [cnt('overdue') && `งานค้าง ${cnt('overdue')}`, cnt('review') && `ต้องตรวจ ${cnt('review')}`, cnt('todo') && `ต้องทำ ${cnt('todo')}`].filter(Boolean).join(' · ');

@@ -118,3 +118,34 @@ export async function buildNotices(db: D1Database, t: TenantCtx, firm: string | 
   return out.sort((a, b) => ord[a.kind] - ord[b.kind] || (a.date ?? '').localeCompare(b.date ?? ''));
 }
 
+
+/**
+ * รวมแจ้งเตือนขอเอกสารรายลูกค้าเป็นรายการสรุป เมื่อมีมากกว่า max รายต่อประเภท
+ * (สำนักงานที่มีลูกค้าหลายร้อยรายจะไม่เห็นแจ้งเตือนเป็นร้อยบรรทัดจนงานอื่นหาย)
+ */
+export function collapseDocreq(list: Notice[], uid: string | null, max = 3): Notice[] {
+  const groups = new Map<string, Notice[]>();
+  for (const n of list) if (n.type === 'docreq') { const k = n.kind; if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(n); }
+  const big = new Map([...groups].filter(([, g]) => g.length > max));
+  if (!big.size) return list;
+  const out: Notice[] = [];
+  const done = new Set<string>();
+  for (const n of list) {
+    const g = n.type === 'docreq' ? big.get(n.kind) : undefined;
+    if (!g) { out.push(n); continue; }
+    if (done.has(n.kind)) continue;
+    done.add(n.kind);
+    const period = n.key.split(':')[2] ?? '';
+    const pl = periodLabel(period);
+    const mine = uid ? g.filter((x) => x.owner_id === uid).length : 0;
+    const names = g.slice(0, 3).map((x) => x.detail).join(', ');
+    out.push({
+      key: `drsum:${n.kind}:${period}`, kind: n.kind, type: 'docreq',
+      title: n.kind === 'overdue' ? `เอกสาร ${pl} ยังขาด ${g.length} ราย` : `ส่งข้อความขอเอกสาร ${pl} · ${g.length} ราย`,
+      detail: `${mine ? `ของคุณ ${mine} ราย · ` : ''}${names}${g.length > 3 ? ` และอีก ${g.length - 3} ราย` : ''}`,
+      date: g.map((x) => x.date).filter(Boolean).sort()[0] ?? null, client_id: null, owner_id: mine ? uid : null,
+      href: n.kind === 'overdue' ? '/intake?tab=docreq' : '/intake?tab=docreq',
+    });
+  }
+  return out;
+}

@@ -37,7 +37,7 @@ await p.goto(BASE + '/login'); await p.getByLabel('อีเมล').fill(oEmail
 ok(await p.getByRole('menuitem', { name: /รายชื่อลูกค้า/ }).count() === 1 && await p.getByRole('menuitem', { name: /บริษัทลูกค้า/ }).count() === 0, 'เมนูเปลี่ยนเป็น "รายชื่อลูกค้า"');
 await p.getByRole('menuitem', { name: /รายชื่อลูกค้า/ }).click();
 await p.getByRole('heading', { name: 'รายชื่อลูกค้า' }).waitFor();
-await p.getByRole('row', { name: /สิ้นกันยา/ }).waitFor();
+await p.getByRole('row', { name: /สิ้นกันยา/ }).waitFor(); await p.waitForLoadState('networkidle');
 ok(await p.getByRole('button', { name: 'บริษัทรวม 5 ราย' }).count() === 1 && await p.getByRole('button', { name: 'รอบบัญชีปกติ 3 ราย' }).count() === 1 && await p.getByRole('button', { name: 'นอกรอบบัญชี 2 ราย' }).count() === 1, 'สรุป บริษัทรวม 5 / ปกติ 3 / นอกรอบ 2');
 await p.screenshot({ path: `${OUT}/clients-summary.png` });
 await p.getByRole('button', { name: 'นอกรอบบัญชี 2 ราย' }).click();
@@ -62,7 +62,7 @@ await p.screenshot({ path: `${OUT}/clients-filters.png` });
 await p.getByRole('button', { name: 'ล้างตัวกรอง' }).click(); await p.waitForTimeout(200);
 const lbl = (pp) => { const M = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม']; return `${M[Number(pp.slice(5)) - 1]} ${Number(pp.slice(0, 4)) + 543}`; };
 await p.locator('.ant-select', { has: p.getByRole('combobox', { name: 'รอบเดือนภาษี' }) }).click();
-await p.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: `เดือนภาษี ${lbl(prev)}` }).click();
+await p.waitForTimeout(400); await p.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: `เดือนภาษี ${lbl(prev)}` }).click({ force: true });
 await p.getByRole('columnheader', { name: `ภาษี ${lbl(prev)}` }).waitFor();
 ok(true, 'dropdown เปลี่ยนรอบเดือนภาษี → คอลัมน์สถานะเปลี่ยนตาม');
 const m = await b.newPage({ viewport: { width: 390, height: 844 } });

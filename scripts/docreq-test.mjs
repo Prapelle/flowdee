@@ -102,6 +102,14 @@ r = await ow('GET', `/api/work/docreq?period=${P}`);
 y3 = r.data.rows.find((x) => x.client_id === c3);
 ok(y3.cycle === 'monthly' && y3.required.length === 4, 'เปลี่ยนกลับเป็นรายเดือน ใช้ชุดรายเดือน');
 
+console.log('แจ้งเตือนรวมเมื่อมีหลายราย');
+for (let i = 0; i < 5; i++) await ow('POST', '/api/work/clients', { prefix: 'บจก.', name: `เพิ่ม ${i}`, firm_id: firm, owner_id: staffId });
+r = await sc('GET', '/api/work/notifications');
+const dqs = r.data.items.filter((n) => n.type === 'docreq');
+ok(dqs.length <= 2 && dqs.some((n) => n.key.startsWith('drsum:') && /ราย/.test(n.title) && n.mine && /ของคุณ/.test(n.detail)), 'ลูกค้าเกิน 3 ราย → รวมเป็นรายการสรุป (ของคุณ n ราย)', dqs.map((n) => [n.key, n.title, n.detail]));
+r = await ow('GET', '/api/work/dashboard');
+ok(r.data.notices.filter((n) => n.type === 'docreq').length <= 2, 'Dashboard ไม่ถูกแจ้งเตือนเอกสารรายลูกค้าดันงานอื่นออก');
+
 console.log('ข้อความ / ปฏิทิน / โมดูล');
 r = await ow('GET', `/api/work/calendar?month=${r.data ? (await ow('GET', `/api/work/docreq?period=${P}`)).data.deadline.slice(0, 7) : ''}`);
 ok(r.data.events.some((e) => e.kind === 'docreq' && e.client_id === c2), 'ปฏิทินมีกำหนดส่งเอกสาร');

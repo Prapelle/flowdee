@@ -16,7 +16,7 @@ import { copyText, errMsg, fdate, ThDate } from './ui';
 import { FormModal } from './ui';
 import { MissingTable, TONE_COLOR, type ClientRow } from './work';
 import {
-  baht, CHECKLIST, clientName, DELIVERY_METHODS, FORMS, PERSON_FORMS, INCENTIVE, M_DOCS, M_DONE, M_OFFICE, M_STATUS, MONTH_SHORT, monthlyCalc, monthlyMessage, mTone, periodLabel, TAX_FIELDS, thDate, Y_GROUPS, Y_STATUS, type FormInfo,
+  baht, CHECKLIST, clientName, DELIVERY_METHODS, FORMS, formApplies, PERSON_FORMS, INCENTIVE, M_DOCS, M_DONE, M_OFFICE, M_STATUS, MONTH_SHORT, monthlyCalc, monthlyMessage, mTone, periodLabel, TAX_FIELDS, thDate, Y_GROUPS, Y_STATUS, type FormInfo,
 } from '../shared/accounting';
 
 /* ---------- ชิ้นส่วนแสดงผลร่วม ---------- */
@@ -517,6 +517,7 @@ export function Yearly() {
   const screens = Grid.useBreakpoint();
   const today = meta?.today ?? '';
   const rows = (data?.rows ?? []).filter((r) => (!owner || r.closer_id === owner) && (!q || clientName(r.client).toLowerCase().includes(q.toLowerCase())));
+  const shownForms = FORMS.map((f, i) => ({ f, i })).filter(({ f }) => (rows.length ? rows : data?.rows ?? []).some((r: any) => formApplies(r.client.prefix, f.key)));
   const years = useMemo(() => { const y = meta?.defaultFy ?? new Date().getFullYear(); return [y + 1, y, y - 1, y - 2]; }, [meta]);
   const setGroup = async (r: any, g: string | null) => { try { await api.put(`/work/yearly/${r.client.id}/${year}`, { group_id: g }); reload(); } catch (e) { message.error(errMsg(e)); } };
   const editRow = data?.rows.find((r) => r.client.id === edit) ?? null;
@@ -539,10 +540,10 @@ export function Yearly() {
             <>
               <Typography.Paragraph type="secondary">บริษัท: ประกาศหนังสือพิมพ์ → ประชุมผู้ถือหุ้น → สบช.3 → ภ.ง.ด.51 → ภ.ง.ด.50 → ภ.ธ.40 · หจก. ไม่ต้องประกาศ/ประชุม · บุคคลธรรมดา: ภ.ง.ด.94 → ภ.ง.ด.90 → ภ.ง.ด.91 · ภ.ธ.40 ภ.ง.ด.94 ภ.ง.ด.91 นับเฉพาะรอบที่กรอกวันที่ (ไม่ต้องยื่นปล่อยว่าง)</Typography.Paragraph>
               {!data?.groups.length && !loading && <Typography.Paragraph type="warning">ยังไม่มีรอบปิดงบของปีนี้ กด "ตั้งวันที่รอบปิดงบ" เพื่อสร้าง</Typography.Paragraph>}
-              <Table rowKey={(r) => r.client.id} loading={loading} dataSource={rows} size="small" scroll={{ x: 1700 }} pagination={false} columns={[
+              <Table rowKey={(r) => r.client.id} loading={loading} dataSource={rows} size="small" scroll={{ x: 300 + 140 * shownForms.length }} pagination={false} columns={[
                 nameCol,
                 { title: 'รอบปิดงบ', key: 'g', width: 140, render: (_: unknown, r: any) => <Select size="small" style={{ width: 130 }} value={r.group_id ?? ''} disabled={!canWrite} onChange={(v) => setGroup(r, v || null)} options={groupOpts} status={!r.group_id && r.client.prefix !== 'บุคคล' ? 'warning' : undefined} aria-label="รอบปิดงบ" /> },
-                ...FORMS.map((f, i) => ({ title: f.name, key: f.key, width: 140, render: (_: unknown, r: any) => <FormCell f={r.forms[i]} today={today} /> })),
+                ...shownForms.map(({ f, i }) => ({ title: f.name, key: f.key, width: 140, render: (_: unknown, r: any) => (formApplies(r.client.prefix, f.key) ? <FormCell f={r.forms[i]} today={today} /> : <Typography.Text type="secondary">–</Typography.Text>) })),
               ]} />
             </>
           ) },

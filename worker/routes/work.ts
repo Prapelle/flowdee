@@ -10,7 +10,7 @@ import { clientIp, fail, intOrNull, isEmail, isYmd, nowIso, optStr, str } from '
 import { pushToUsers } from '../lib/notify';
 import { pubFile } from './app';
 import { docreqRows, docreqSettings, dueIn, isYearly } from '../lib/docreq';
-import { buildNotices, defaultFy, defaultPeriod, monthlyDue } from '../lib/notices';
+import { buildNotices, collapseDocreq, defaultFy, defaultPeriod, monthlyDue } from '../lib/notices';
 import { addDays, todayTH } from '../../shared/catalog';
 import {
   CLIENT_PREFIXES, clientName, DOC_TYPES, DOCREQ_DAY, DOCREQ_DEFAULT, DOCREQ_YEARLY_DEFAULT, docreqDeadline, reqMonthOf, doneMonth, FORMS, formInfo, formsDone, fyEndDate, INCENTIVE, isFyEnd, M_DOCS, M_DONE, M_STATUS, monthlyCalc, periodLabel, RESETS,
@@ -640,8 +640,8 @@ workRoutes.put('/yearly/:clientId/:fy', requireModule('M5'), async (c) => {
 
 /* =============== M6 แจ้งเตือนและภาพรวม =============== */
 workRoutes.get('/notifications', async (c) => {
-  const list = await buildNotices(c.env.DB, c.get('t'), firmQ(c));
   const uid = c.get('session').user.id;
+  const list = collapseDocreq(await buildNotices(c.env.DB, c.get('t'), firmQ(c)), uid);
   const read = await reads.forUser(c.env.DB, uid);
   const items = list.map((n) => ({ ...n, mine: n.owner_id === uid || (n.kind === 'review' && !n.owner_id && isManager(c)), read: read.has(n.key) }));
   return c.json({ items, unread: items.filter((n) => !n.read).length });
@@ -685,15 +685,16 @@ workRoutes.get('/dashboard', requireModule('M6'), async (c) => {
     };
   }).filter((p) => p.clients || p.notices);
   const ivs = ivOpen?.filter((v) => v.client_id && ids.has(v.client_id)) ?? null;
+  const shown = collapseDocreq(notices, uid);
   return c.json({
     today, period, fy, due: monthlyDue(period),
     invoices: ivs ? { count: ivs.length, net: ivs.reduce((a, v) => a + v.net, 0), overdue: ivs.filter((v) => v.due_date && v.due_date < today).length } : null,
     clients: cls.length, myClients: cls.filter((x) => x.owner_id === uid).length,
-    counts: { overdue: notices.filter((n) => n.kind === 'overdue').length, review: notices.filter((n) => n.kind === 'review').length, todo: notices.filter((n) => n.kind === 'todo').length },
+    counts: { overdue: shown.filter((n) => n.kind === 'overdue').length, review: shown.filter((n) => n.kind === 'review').length, todo: shown.filter((n) => n.kind === 'todo').length },
     monthly: { done: doneM, total: cls.length, taxTotal, feeTotal, feeGot },
     yearly: { done: yDone.size, total: cls.length },
     missingOpen: miss.filter((m) => ids.has(m.client_id)).reduce((a, m) => a + m.n, 0),
-    notices: notices.slice(0, 80).map((n) => ({ ...n, mine: n.owner_id === uid || (n.kind === 'review' && !n.owner_id && isManager(c)), read: read.has(n.key) })), noticeTotal: notices.length,
+    notices: shown.slice(0, 80).map((n) => ({ ...n, mine: n.owner_id === uid || (n.kind === 'review' && !n.owner_id && isManager(c)), read: read.has(n.key) })), noticeTotal: shown.length,
     people,
   });
 });
